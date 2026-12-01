@@ -17,6 +17,8 @@ from app.interfaces.routes.menu_routes import router as menu_routes
 from app.interfaces.routes.payment_routes import router as payment_routes
 from app.interfaces.routes.company_routes import router as company_routes
 from app.interfaces.routes.branch_routes import router as branch_routes
+from app.interfaces.routes.page_routes import router as page_routes
+from app.interfaces.routes.role_page_routes import router as role_page_routes
 
 # antiguos
 from app.interfaces.routes.orden_routes import router as order_routes
@@ -25,14 +27,15 @@ from app.interfaces.routes.report_routes import router as report_routes
 
 from app.infrastructure.db.seed_roles import seed_roles
 from app.infrastructure.db.seed_super_admin import seed_super_admin
-from app.infrastructure.db.seed_catalog import seed_catalog
+from app.infrastructure.db.seed_pages import seed_pages
 
 
 @asynccontextmanager
 async def lifespan(app):
     seed_roles()
     seed_super_admin()
-    # seed_catalog()
+    # Deshabilitado: las categorías ahora requieren branch_id.
+    seed_pages()
     yield
 
 
@@ -181,6 +184,8 @@ app.include_router(payment_routes)
 app.include_router(report_routes)
 app.include_router(company_routes)
 app.include_router(branch_routes)
+app.include_router(page_routes)
+app.include_router(role_page_routes)
 
 # app.include_router(print_routes)
 

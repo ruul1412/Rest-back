@@ -39,6 +39,8 @@ class ListBranchesByCompanyUseCase:
     def __init__(self, repo: BranchRepository): self.__repo=repo
 
     def execute(self, company_id: UUID, page: int = 1, page_size: int | None = None) -> dict:
+        if not self.__repo.company_exists(company_id):
+            raise HTTPException(status_code=404, detail="Empresa no encontrada")
         page, page_size, skip = normalize_pagination(page, page_size)
         items = [_resp(e) for e in self.__repo.get_by_company(company_id=company_id, skip=skip, limit=page_size)]
         total = self.__repo.count_by_company(company_id=company_id)

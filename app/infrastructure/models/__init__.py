@@ -21,3 +21,6 @@ from app.infrastructure.models.user_permission_model import UserPermissionModel
 from app.infrastructure.models.company_model import CompanyModel
 from app.infrastructure.models.branch_model import BranchModel
 from app.infrastructure.models.branch_user_model import BranchUserModel
+from app.infrastructure.models.page_model import PageModel
+from app.infrastructure.models.role_page_model import RolePageModel
+from app.infrastructure.models.user_role_model import UserRoleModel
