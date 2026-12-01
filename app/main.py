@@ -33,12 +33,14 @@ from app.interfaces.routes.product_variant_routes import router as product_varia
 from app.infrastructure.db.seed_roles import seed_roles
 from app.infrastructure.db.seed_super_admin import seed_super_admin
 from app.infrastructure.db.seed_pages import seed_pages
+from app.infrastructure.db.product_type_seed import seed_product_types
 
 
 @asynccontextmanager
 async def lifespan(app):
     seed_roles()
     seed_super_admin()
+    seed_product_types()
     # Deshabilitado: las categorías ahora requieren branch_id.
     seed_pages()
     yield
