@@ -10,11 +10,15 @@ class MenuDayModel(Base, AuditableBase):
     __tablename__ = "menu_days"
 
     id     = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    date  = Column(Date,    nullable=False, unique=True)
+    date  = Column(Date,    nullable=False)
     is_active  = Column(Boolean, nullable=False, default=True, server_default="true")
     notes  = Column(String,  nullable=True)   # ej: "feriado, menú reducido"
 
-    branch_id = Column( UUID(as_uuid=True),ForeignKey("branches.id"), primary_key=True)
+    branch_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("branches.id"),
+        nullable=False
+    )
     branch = relationship("BranchModel", back_populates="branch_menu_day")
 
     slots = relationship(

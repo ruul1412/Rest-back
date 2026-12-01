@@ -11,7 +11,7 @@ from app.infrastructure.models import *
 from app.interfaces.routes.auth_routes import router as auth_routes
 from app.interfaces.routes.user_routes import router as user_routes
 from app.interfaces.routes.permission_routes import router as permission_routes
-from app.interfaces.routes.catalog_routes import category_router, product_type_router, product_router
+# from app.interfaces.routes.catalog_routes import category_router, product_type_router, product_router
 from app.interfaces.routes.table_routes import router as table_routes
 from app.interfaces.routes.menu_routes import router as menu_routes
 from app.interfaces.routes.payment_routes import router as payment_routes
@@ -21,6 +21,11 @@ from app.interfaces.routes.branch_routes import router as branch_routes
 # antiguos
 from app.interfaces.routes.orden_routes import router as order_routes
 from app.interfaces.routes.report_routes import router as report_routes
+from app.interfaces.routes.category_routes import router as category_routes
+from app.interfaces.routes.product_type_routes import router as product_type_routes
+from app.interfaces.routes.product_routes import router as product_routes
+from app.interfaces.routes.product_variant_routes import router as product_variant_routes
+
 # from app.interfaces.routes.print_routes import router as print_routes
 
 from app.infrastructure.db.seed_roles import seed_roles
@@ -171,9 +176,6 @@ app.add_middleware(
 app.include_router(auth_routes)
 app.include_router(user_routes)
 app.include_router(permission_routes)
-app.include_router(category_router)
-app.include_router(product_type_router)
-app.include_router(product_router)
 app.include_router(table_routes)
 app.include_router(menu_routes)
 app.include_router(order_routes)
@@ -181,7 +183,14 @@ app.include_router(payment_routes)
 app.include_router(report_routes)
 app.include_router(company_routes)
 app.include_router(branch_routes)
+app.include_router(category_routes)
+app.include_router(product_type_routes)
+app.include_router(product_routes)
+app.include_router(product_variant_routes)
 
+# app.include_router(category_router)
+# app.include_router(product_type_router)
+# app.include_router(product_router)
 # app.include_router(print_routes)
 
 @app.get("/")
