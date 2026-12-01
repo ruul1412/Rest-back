@@ -28,6 +28,17 @@ class BranchRepository:
     def count(self) -> int:
         return self._db.query(BranchModel.id).filter(BranchModel.is_deleted == False).count()
 
+    def company_exists(self, company_id: UUID) -> bool:
+        return (
+            self._db.query(CompanyModel.id)
+            .filter(
+                CompanyModel.id == company_id,
+                CompanyModel.is_deleted.is_(False),
+            )
+            .first()
+            is not None
+        )
+
     def get_all(self, skip: int = 0, limit: int | None = None) -> list[BranchEntity]:
         q = self._db.query(BranchModel).join(BranchModel.company).order_by(BranchModel.name)
         if skip:
