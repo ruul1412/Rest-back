@@ -11,6 +11,7 @@ from app.infrastructure.repositories.table_repository import TableRepository
 from app.infrastructure.repositories.user_repository import UserRepository
 from app.infrastructure.repositories.company_repository import CompanyRepository
 from app.infrastructure.repositories.branch_repository import BranchRepository
+from app.infrastructure.repositories.page_repository import PageRepository, RolePageRepository
 
 
 class UnitOfWork:
@@ -30,6 +31,8 @@ class UnitOfWork:
         self.payments = PaymentRepository(db)
         self.companies = CompanyRepository(db)
         self.branches = BranchRepository(db)
+        self.pages = PageRepository(db)
+        self.role_pages = RolePageRepository(db)
     def commit(self):
         self.db.commit()
 

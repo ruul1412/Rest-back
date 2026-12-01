@@ -13,7 +13,10 @@ from app.interfaces.schemas.branch_schema import (
 from app.application.branch.branch_use_cases import (
     ListBranchesUseCase, ListBranchesByCompanyUseCase, CreateBranchUseCase, UpdateBranchUseCase, DeleteBranchUseCase, UpdateBranchStatusUseCase
 )
-from app.interfaces.dependencies.auth_dependencies import require_platform_admin
+from app.interfaces.dependencies.auth_dependencies import (
+    require_page_access,
+    require_platform_admin,
+)
 from app.infrastructure.repositories.branch_repository import BranchRepository
 from app.infrastructure.unit_of_work import UnitOfWork
 
@@ -43,7 +46,10 @@ def list_branches(
     return ListBranchesUseCase(repo).execute(page=page, page_size=page_size)
 
 @route_message("Sucursales obtenidas compania")
-@router.get("/byCompany/{company_id}", dependencies=[_platform_admin])
+@router.get(
+    "/byCompany/{company_id}",
+    dependencies=[_platform_admin, Depends(require_page_access("companies"))],
+)
 def list_branches_by_company(
     company_id: UUID,
     page: int = Query(default=1, ge=1),
