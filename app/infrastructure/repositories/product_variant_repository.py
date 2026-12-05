@@ -3,7 +3,7 @@ from typing import Optional
 from uuid import UUID
 from sqlalchemy.orm import Session
 
-from app.infrastructure.models.product_varient_model import ProductVariantModel
+from app.infrastructure.models.product_variant_model import ProductVariantModel
 from app.infrastructure.models.product_model import ProductModel
 from app.infrastructure.models.product_type_model import ProductTypeModel
 
@@ -26,7 +26,9 @@ class ProductVariantRepository:
             name=model.name,
             price=model.price,
             orden_num=model.orden_num,
-            is_available=model.is_available
+            is_available=model.is_available,
+            stock=model.stock,
+            has_stock=model.has_stock
         )
 
     # --------------------------------------------------
@@ -144,7 +146,9 @@ class ProductVariantRepository:
         product_id: UUID,
         name: str,
         price,
-        orden_num: int = 1
+        orden_num: int = 1,
+        stock=None,
+        has_stock=False
     ) -> ProductVariantEntity:
 
         model = ProductVariantModel(
@@ -152,7 +156,9 @@ class ProductVariantRepository:
             name=name.strip(),
             price=price,
             orden_num=orden_num,
-            is_available=True
+            is_available=True,
+            stock=stock,
+            has_stock=has_stock
         )
 
         self._db.add(model)
@@ -189,12 +195,13 @@ class ProductVariantRepository:
             "name",
             "price",
             "orden_num",
-            "is_available"
+            "is_available",
+            "stock",
+            "has_stock"
         }
 
         for key, value in fields.items():
-
-            if key not in allowed_fields or value is None:
+            if key not in allowed_fields:
                 continue
 
             if key == "name":

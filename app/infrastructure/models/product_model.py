@@ -19,7 +19,6 @@ class ProductModel(Base, AuditableBase):
 
     cost_price = Column(Numeric(12, 2), nullable=True)
 
-    # sale_price = Column(Numeric(12, 2), nullable=False)
     sale_price = Column(Numeric(12, 2), nullable=True)
     image_url = Column(String, nullable=True)
 
@@ -37,7 +36,6 @@ class ProductModel(Base, AuditableBase):
         server_default="true"
     )
 
-    # stock = Column(Integer, nullable=True, default=0)
 
     type_id = Column(
         UUID(as_uuid=True),

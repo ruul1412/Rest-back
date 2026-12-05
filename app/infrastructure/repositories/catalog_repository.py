@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session, joinedload
 from app.infrastructure.models.category_model import CategoryModel
 from app.infrastructure.models.product_model import ProductModel
 from app.infrastructure.models.product_type_model import ProductTypeModel
-from app.infrastructure.models.product_varient_model import ProductVariantModel
+from app.infrastructure.models.product_variant_model import ProductVariantModel
 from app.domain.catalog.catalog_entity import (
     CategoryEntity, ProductEntity, ProductTypeEntity, ProductVariantEntity
 )

@@ -34,16 +34,3 @@ class MenuDayModel(Base, AuditableBase):
         order_by="MenuDayEntryModel.order_num",
     )
     
-    # Configuración del menú para un día específico.
-    # El admin puede cargar toda la semana por adelantado.
-
-    # Auditoría: sí — necesitamos saber si se activó/desactivó un día
-    # y cuándo se hicieron cambios (ej: cancelar el menú de un feriado).
-
-    # Un registro por día con menú activo.
-    # Si no existe registro para una fecha → ese día no hay menú.
-
-    # Relaciones:
-    #     slots   → los segundos disponibles ese día (platos del menú con stock)
-    #     entries → las entradas disponibles ese día (sin stock propio)
-   

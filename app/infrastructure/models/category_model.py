@@ -37,3 +37,14 @@ class CategoryModel(Base, AuditableBase):
 
     branch_id = Column( UUID(as_uuid=True),ForeignKey("branches.id"), nullable=False)
     branch = relationship("BranchModel", back_populates="branch_categories")
+
+      # codigo = Column(
+        #     String,
+        #     nullable=True
+        # )
+        # 01 es menu
+        # 02 entrada
+        # 03 plato carta
+        # 04 otros
+    
+        # enum estatico

@@ -4,7 +4,8 @@ from sqlalchemy.orm import Session
 
 from app.infrastructure.repositories.catalog_repository import CategoryRepository, ProductRepository, ProductTypeRepository
 from app.infrastructure.repositories.menu_repository import MenuRepository
-from app.infrastructure.repositories.order_repository import OrderGroupRepository, OrderRepository
+from app.infrastructure.repositories.order_repository import  OrderRepository
+from app.infrastructure.repositories.order_group_repository import OrderGroupRepository
 from app.infrastructure.repositories.payment_repository import PaymentRepository
 from app.infrastructure.repositories.permission_repository import PermissionRepository
 from app.infrastructure.repositories.table_repository import TableRepository

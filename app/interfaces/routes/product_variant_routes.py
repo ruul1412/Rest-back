@@ -125,7 +125,9 @@ def create_variant(
             branch_id=branch_id,
             name=data.name,
             price=data.price,
-            orden_num=data.orden_num
+            orden_num=data.orden_num,
+            stock=data.stock,
+            has_stock=data.has_stock
         )
 
         db.commit()

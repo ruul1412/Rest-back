@@ -19,18 +19,3 @@ class MenuDayEntryModel(Base, AuditableBase):
 
     menu_day = relationship("MenuDayModel",  back_populates="entries")
     product  = relationship("ProductModel",  back_populates="menu_entries")
-
-    # Entrada disponible en el menú de un día específico.
-
-    # Auditoría: sí — necesitamos saber qué entradas se ofrecieron cada día
-    # para el historial y para que el admin pueda editar la programación semanal.
-
-    # DIFERENCIA CON menu_day_slots:
-    #     - Las entradas NO tienen precio propio (son gratis hasta el límite de menús)
-    #     - Las entradas NO tienen stock diario controlado
-    #     - El precio lo calcula el servicio según la regla:
-    #         entradas_gratis = cantidad de order_items con tipo_venta="menu" en la orden
-    #         si entradas_pedidas <= entradas_gratis → precio = 0
-    #         si entradas_pedidas >  entradas_gratis → precio = product.sale_price
-
-    # IMPORTANTE: el product referenciado aquí debe ser de type.code = "entrada"

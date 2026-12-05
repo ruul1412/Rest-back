@@ -23,23 +23,3 @@ class MenuDaySlotModel(Base, AuditableBase):
     menu_day    = relationship("MenuDayModel",    back_populates="slots")
     product     = relationship("ProductModel",    back_populates="menu_slots")
     order_items = relationship("OrderItemModel",  back_populates="menu_slot")
-
-    # Un segundo disponible en el menú de un día específico.
-    # Tiene precio propio (distinto al de carta) y stock diario controlado.
-
-    # Auditoría: sí — los cambios de stock_inicio y precio_menu deben
-    # quedar registrados para el análisis de pronóstico futuro.
-
-    # CAMPOS CLAVE:
-    #     precio_menu  → precio dentro del menú (menor que el de carta)
-    #                    Ej: pollo guisado en menú=S/10, en carta no existe
-    #     stock_inicio → cuántas porciones preparó cocina hoy (lo registra el admin)
-    #     stock_actual → se decrementa en 1 por cada order_item de tipo "menu"
-    #                    vendidos = stock_inicio - stock_actual
-    #                    Este cálculo permite el pronóstico por día de la semana
-
-    # FLUJO DE STOCK:
-    #     Admin registra: stock_inicio = 15
-    #     Se venden 4 porciones: stock_actual = 11
-    #     Sistema marca is_available=False cuando stock_actual = 0
-    #     Al cierre del día: vendidos = 15 - stock_actual (histórico para pronóstico)

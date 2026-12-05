@@ -8,6 +8,7 @@ from app.infrastructure.repositories.product_variant_repository import (
     ProductVariantRepository
 )
 
+_UNSET = object()
 
 class VariantUseCases:
 
@@ -91,7 +92,9 @@ class VariantUseCases:
         branch_id: UUID,
         name: str,
         price: Decimal,
-        orden_num: int = 1
+        orden_num: int = 1,
+        stock: int | None = None,
+        has_stock: bool = False
     ):
 
         self._validate_product(product_id, branch_id)
@@ -116,6 +119,12 @@ class VariantUseCases:
                 detail="El orden debe ser mayor o igual a 1"
             )
 
+        if has_stock:
+            if stock is None:
+                stock = 0
+        else:
+            stock = None
+
         if self._repo.name_exists(product_id, name):
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
@@ -126,7 +135,9 @@ class VariantUseCases:
             product_id=product_id,
             name=name,
             price=price,
-            orden_num=orden_num
+            orden_num=orden_num,
+            stock=stock,
+            has_stock=has_stock
         )
 
     # --------------------------------------------------
@@ -141,7 +152,9 @@ class VariantUseCases:
         name: str | None = None,
         price: Decimal | None = None,
         orden_num: int | None = None,
-        is_available: bool | None = None
+        is_available: bool | None = None,
+        stock: int | None | object = _UNSET,
+        has_stock: bool | None = None
     ):
 
         self._validate_product(product_id, branch_id)
@@ -160,6 +173,7 @@ class VariantUseCases:
 
         fields = {}
 
+        # NOMBRE
         if name is not None:
             name = name.strip()
 
@@ -181,6 +195,7 @@ class VariantUseCases:
 
             fields["name"] = name
 
+        # PRECIO
         if price is not None:
             if price < 0:
                 raise HTTPException(
@@ -190,6 +205,7 @@ class VariantUseCases:
 
             fields["price"] = price
 
+        # ORDEN
         if orden_num is not None:
             if orden_num < 1:
                 raise HTTPException(
@@ -199,8 +215,49 @@ class VariantUseCases:
 
             fields["orden_num"] = orden_num
 
+        # DISPONIBILIDAD
         if is_available is not None:
             fields["is_available"] = is_available
+
+            # CONTROL DE STOCK
+        new_has_stock = (
+            current.has_stock if has_stock is None else has_stock
+        )
+
+        if has_stock is not None:
+            fields["has_stock"] = has_stock
+
+        if not new_has_stock:
+
+            if stock is not _UNSET:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="No puedes modificar el stock si el control está desactivado"
+                )
+
+            if has_stock is False or current.has_stock:
+                fields["stock"] = None
+
+        else:
+
+            if stock is not _UNSET:
+
+                if stock is None:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail="El stock no puede ser nulo cuando está activado"
+                    )
+
+                if stock < 0:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail="El stock no puede ser negativo"
+                    )
+
+                fields["stock"] = stock
+
+            elif has_stock is True and not current.has_stock:
+                fields["stock"] = 0
 
         if not fields:
             raise HTTPException(
@@ -213,7 +270,6 @@ class VariantUseCases:
             product_id=product_id,
             **fields
         )
-
     # --------------------------------------------------
     # ELIMINAR
     # --------------------------------------------------

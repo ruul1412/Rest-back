@@ -13,7 +13,7 @@ from app.infrastructure.models.product_type_model import ProductTypeModel
 from app.infrastructure.models.menu_day_entry_model import MenuDayEntryModel
 from app.infrastructure.models.menu_day_model import MenuDayModel
 from app.infrastructure.models.menu_day_slot_model import MenuDaySlotModel
-from app.infrastructure.models.product_varient_model import ProductVariantModel
+from app.infrastructure.models.product_variant_model import ProductVariantModel
 from app.infrastructure.models.payment_split_model import PaymentSplitModel
 from app.infrastructure.models.permission_model import PermissionModel
 from app.infrastructure.models.role_permission_model import RolePermissionModel
