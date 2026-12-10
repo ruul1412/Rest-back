@@ -3,6 +3,9 @@ from uuid import UUID
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.infrastructure.models.product_model import ProductModel
+from app.infrastructure.models.product_role_assignment_model import (
+    ProductRoleAssignmentModel,
+)
 
 
 class OrderCatalogRepository:
@@ -21,6 +24,10 @@ class OrderCatalogRepository:
                 joinedload(ProductModel.category),
                 joinedload(ProductModel.product_type),
                 selectinload(ProductModel.variants),
+                selectinload(ProductModel.role_assignments).joinedload(
+                    ProductRoleAssignmentModel.role
+                ),
+                
             )
             .filter(
                 ProductModel.branch_id == branch_id,
@@ -33,3 +40,4 @@ class OrderCatalogRepository:
         )
 
         return products
+    

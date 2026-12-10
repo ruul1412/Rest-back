@@ -1,14 +1,13 @@
 
 from pydantic import BaseModel, field_validator
 from uuid import UUID
-from typing import Optional
 
 
-# ── Requests ──────────────────────────────────────────────────────────────
+# ── Requests ──────────────────────────────────────────────
 
 class CategoryCreateRequest(BaseModel):
     name: str
-    is_additional: bool = False
+    allow_addons: bool = True
 
     @field_validator("name")
     @classmethod
@@ -16,15 +15,21 @@ class CategoryCreateRequest(BaseModel):
         v = v.strip()
 
         if not v:
-            raise ValueError("El nombre de la categoría es obligatorio")
+            raise ValueError(
+                "El nombre de la categoría es obligatorio"
+            )
+
+        if len(v) > 100:
+            raise ValueError(
+                "El nombre no puede superar los 100 caracteres"
+            )
 
         return v
 
 
 class CategoryUpdateRequest(BaseModel):
-    name: Optional[str] = None
-    is_additional: Optional[bool] = None
-    is_active: Optional[bool] = None
+    name: str | None = None
+    allow_addons: bool | None = None
 
     @field_validator("name")
     @classmethod
@@ -33,17 +38,30 @@ class CategoryUpdateRequest(BaseModel):
             v = v.strip()
 
             if not v:
-                raise ValueError("El nombre de la categoría es obligatorio")
+                raise ValueError(
+                    "El nombre de la categoría es obligatorio"
+                )
+
+            if len(v) > 100:
+                raise ValueError(
+                    "El nombre no puede superar los 100 caracteres"
+                )
 
         return v
 
 
-# ── Response ─────────────────────────────────────────────────────────────
+class CategoryStatusRequest(BaseModel):
+    is_active: bool
+
+
+# ── Responses ────────────────────────────────────────────
 
 class CategoryResponse(BaseModel):
     id: UUID
     name: str
-    is_additional: bool
+    allow_addons: bool
     is_active: bool
 
-    model_config = {"from_attributes": True}
+    model_config = {
+        "from_attributes": True
+    }

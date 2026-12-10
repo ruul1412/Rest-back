@@ -32,6 +32,38 @@ class GetOrderCatalogUseCase:
                 )
             ]
 
+            product_roles = [
+                {
+                    "id": assignment.role.id,
+                    "code": assignment.role.code,
+                    "name": assignment.role.name,
+                }
+                for assignment in product.role_assignments
+                if (
+                    not assignment.is_deleted
+                    and assignment.role is not None
+                    and not assignment.role.is_deleted
+                )
+            ]
+            active_assignment = next(
+                (
+                    assignment
+                    for assignment in product.role_assignments
+                    if (
+                        not assignment.is_deleted
+                        and assignment.role
+                        and not assignment.role.is_deleted
+                    )
+                ),
+                None
+            )
+
+            role_code = (
+                active_assignment.role.code
+                if active_assignment
+                else None
+            )
+
             result.append({
                 "id": product.id,
                 "name": product.name,
@@ -44,12 +76,17 @@ class GetOrderCatalogUseCase:
                     product.category.name
                     if product.category else None
                 ),
-
+                "allow_addons": (
+                    product.category.allow_addons
+                    if product.category else False
+                ),
+                "role_code": role_code,
                 "type_id": product.type_id,
                 "type_code": (
                     product.product_type.code
                     if product.product_type else None
                 ),
+                "roles": product_roles,
                 "type_name": (
                     product.product_type.name
                     if product.product_type else None

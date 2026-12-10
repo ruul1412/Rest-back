@@ -13,17 +13,22 @@ from app.infrastructure.models.product_model import ProductModel
 from app.infrastructure.models.product_variant_model import ProductVariantModel
 from app.infrastructure.models.menu_day_slot_model import MenuDaySlotModel
 from app.infrastructure.models.menu_day_model import MenuDayModel
+from app.infrastructure.models.menu_day_entry_model import MenuDayEntryModel
 
 from app.domain.order.order_entity import (
     OrderEntity,
     OrderItemEntity,
 )
 from app.domain.enums.order_enum import OrderStatus
-
+from app.infrastructure.models.product_role_assignment_model import (
+    ProductRoleAssignmentModel,
+)
+from app.infrastructure.models.product_role_model import ProductRoleModel
 
 # --------------------------------------------------
 # MAPPERS
 # --------------------------------------------------
+
 
 def _item_to_entity(item: OrderItemModel) -> OrderItemEntity:
     return OrderItemEntity(
@@ -31,15 +36,15 @@ def _item_to_entity(item: OrderItemModel) -> OrderItemEntity:
         order_id=item.order_id,
         product_id=item.product_id,
         product_name=item.product.name if item.product else "",
-        sale_type=item.sale_type,
+        item_type=item.item_type,
         quantity=item.quantity,
         unit_price=item.unit_price,
         subtotal=item.subtotal,
         is_free=item.is_free,
-        is_auto=item.is_auto,
         variant_id=item.variant_id,
         variant_name=item.variant.name if item.variant else None,
         menu_slot_id=item.menu_slot_id,
+        menu_entry_id=item.menu_entry_id,
         parent_item_id=item.parent_item_id,
         notes=item.notes,
         children=[
@@ -218,6 +223,30 @@ class OrderRepository:
     # ACTUALIZAR ESTADO DEL PEDIDO
     # --------------------------------------------------
 
+    def lock_order(
+        self,
+        order_id: UUID,
+        branch_id: UUID,
+    ) -> bool:
+
+        order = (
+            self._db.query(OrderModel)
+            .join(
+                OrderGroupModel,
+                OrderModel.group_id == OrderGroupModel.id,
+            )
+            .filter(
+                OrderModel.id == order_id,
+                OrderModel.is_deleted == False,
+                OrderGroupModel.branch_id == branch_id,
+                OrderGroupModel.is_deleted == False,
+            )
+            .with_for_update(of=OrderModel)
+            .first()
+        )
+
+        return order is not None
+
     def update_status(
         self,
         order_id: UUID,
@@ -365,7 +394,10 @@ class OrderRepository:
             )
             .filter(
                 MenuDaySlotModel.id == slot_id,
+                MenuDaySlotModel.is_deleted == False,
                 MenuDayModel.branch_id == branch_id,
+                MenuDayModel.is_deleted == False,
+                MenuDayModel.is_active == True,
             )
             .first()
         )
@@ -376,12 +408,16 @@ class OrderRepository:
     # DESCONTAR STOCK DEL SLOT
     # --------------------------------------------------
 
+    
     def decrement_slot_stock(
         self,
         slot_id: UUID,
         branch_id: UUID,
         quantity: int = 1,
     ) -> bool:
+
+        if quantity <= 0:
+            return False
 
         slot = (
             self._db.query(MenuDaySlotModel)
@@ -391,17 +427,23 @@ class OrderRepository:
             )
             .filter(
                 MenuDaySlotModel.id == slot_id,
+                MenuDaySlotModel.is_deleted == False,
                 MenuDayModel.branch_id == branch_id,
+                MenuDayModel.is_deleted == False,
+                MenuDayModel.is_active == True,
             )
             .with_for_update()
             .first()
         )
 
-        if (
-            not slot
-            or not slot.is_available
-            or slot.stock_current < quantity
-        ):
+        if not slot or not slot.is_available:
+            return False
+
+        # Si no controla stock, no se descuenta nada.
+        if not slot.has_stock:
+            return True
+
+        if slot.stock_current is None or slot.stock_current < quantity:
             return False
 
         slot.stock_current -= quantity
@@ -410,18 +452,23 @@ class OrderRepository:
             slot.is_available = False
 
         self._db.flush()
+
         return True
 
     # --------------------------------------------------
     # RESTAURAR STOCK DEL SLOT
     # --------------------------------------------------
 
+   
     def restore_slot_stock(
         self,
         slot_id: UUID,
         branch_id: UUID,
         quantity: int = 1,
     ) -> None:
+
+        if quantity <= 0:
+            return
 
         slot = (
             self._db.query(MenuDaySlotModel)
@@ -431,12 +478,18 @@ class OrderRepository:
             )
             .filter(
                 MenuDaySlotModel.id == slot_id,
+                MenuDaySlotModel.is_deleted == False,
                 MenuDayModel.branch_id == branch_id,
+                MenuDayModel.is_deleted == False,
             )
+            .with_for_update()
             .first()
         )
 
-        if not slot:
+        if not slot or not slot.has_stock:
+            return
+
+        if slot.stock_current is None:
             return
 
         slot.stock_current += quantity
@@ -450,6 +503,7 @@ class OrderRepository:
     # RESTAURAR STOCK DE UNA ORDEN
     # --------------------------------------------------
 
+   
     def restore_stock_for_order(
         self,
         order_id: UUID,
@@ -472,28 +526,35 @@ class OrderRepository:
                 OrderModel.is_deleted == False,
                 OrderGroupModel.branch_id == branch_id,
                 OrderGroupModel.is_deleted == False,
-                OrderItemModel.sale_type == "menu",
                 OrderItemModel.menu_slot_id.isnot(None),
+                OrderItemModel.parent_item_id.is_(None),
             )
             .all()
         )
 
         for item in items:
-            self.restore_slot_stock(
-                item.menu_slot_id,
-                branch_id,
-                item.quantity,
-            )
+            if item.menu_slot_id:
+                if item.quantity != item.quantity.to_integral_value():
+                    raise ValueError(
+                        "La cantidad de platos del menú debe ser entera."
+                    )
+
+                self.restore_slot_stock(
+                    item.menu_slot_id,
+                    branch_id,
+                    int(item.quantity),
+                )
 
     # --------------------------------------------------
     # CONTAR PRODUCTOS DE MENÚ
     # --------------------------------------------------
 
+    
     def count_menu_items_in_order(
         self,
         order_id: UUID,
         branch_id: UUID,
-    ) -> int:
+    ) -> Decimal:
 
         result = (
             self._db.query(func.sum(OrderItemModel.quantity))
@@ -511,23 +572,25 @@ class OrderRepository:
                 OrderModel.is_deleted == False,
                 OrderGroupModel.branch_id == branch_id,
                 OrderGroupModel.is_deleted == False,
-                OrderItemModel.sale_type == "menu",
+                OrderItemModel.menu_slot_id.isnot(None),
+                OrderItemModel.parent_item_id.is_(None),
                 OrderItemModel.is_free == False,
             )
             .scalar()
         )
 
-        return int(result or 0)
+        return result or Decimal("0")
 
     # --------------------------------------------------
     # CONTAR ENTRADAS
     # --------------------------------------------------
 
+    
     def count_entry_items_in_order(
         self,
         order_id: UUID,
         branch_id: UUID,
-    ) -> int:
+    ) -> Decimal:
 
         result = (
             self._db.query(func.sum(OrderItemModel.quantity))
@@ -545,33 +608,40 @@ class OrderRepository:
                 OrderModel.is_deleted == False,
                 OrderGroupModel.branch_id == branch_id,
                 OrderGroupModel.is_deleted == False,
-                OrderItemModel.sale_type == "entrada",
+                OrderItemModel.menu_entry_id.isnot(None),
+                OrderItemModel.is_free == True,
             )
             .scalar()
         )
 
-        return int(result or 0)
+        return result or Decimal("0")
+
 
     # --------------------------------------------------
     # AGREGAR ITEM AL PEDIDO
     # --------------------------------------------------
 
+    
     def add_item(
         self,
         order_id: UUID,
         branch_id: UUID,
         product_id: UUID,
-        sale_type: str,
-        quantity: int,
+        item_type: str,
+        quantity: Decimal,
         unit_price: Decimal,
         subtotal: Decimal,
         is_free: bool = False,
-        is_auto: bool = False,
         variant_id: Optional[UUID] = None,
         menu_slot_id: Optional[UUID] = None,
+        menu_entry_id: Optional[UUID] = None,
         parent_item_id: Optional[UUID] = None,
         notes: Optional[str] = None,
     ) -> Optional[OrderItemModel]:
+
+        # Validar cantidades y precios.
+        if quantity <= 0 or unit_price < 0 or subtotal < 0:
+            return None
 
         # Validar pedido y sucursal.
         order_exists = (
@@ -592,79 +662,94 @@ class OrderRepository:
         if not order_exists:
             return None
 
-        # Validar producto activo y disponible.
-        if not self.product_belongs_to_branch(
-            product_id,
-            branch_id,
-        ):
+        # Validar producto.
+        if not self.product_belongs_to_branch(product_id, branch_id):
             return None
 
         # Validar variante, si corresponde.
         if variant_id:
-            variant_exists = (
-                self._db.query(ProductVariantModel.id)
-                .join(
-                    ProductModel,
-                    ProductVariantModel.product_id == ProductModel.id,
-                )
-                .filter(
-                    ProductVariantModel.id == variant_id,
-                    ProductVariantModel.product_id == product_id,
-                    ProductVariantModel.is_deleted == False,
-                    ProductVariantModel.is_available == True,
-                    ProductModel.branch_id == branch_id,
-                    ProductModel.is_deleted == False,
-                    ProductModel.is_active == True,
-                    ProductModel.is_available == True,
-                )
-                .first()
+            variant_price = self.get_variant_price(
+                variant_id,
+                product_id,
+                branch_id,
             )
 
-            if not variant_exists:
+            if variant_price is None:
                 return None
 
         # Validar slot de menú, si corresponde.
         if menu_slot_id:
-            slot_exists = (
-                self._db.query(MenuDaySlotModel.id)
+            slot = (
+                self._db.query(MenuDaySlotModel)
                 .join(
                     MenuDayModel,
                     MenuDaySlotModel.menu_day_id == MenuDayModel.id,
                 )
                 .filter(
                     MenuDaySlotModel.id == menu_slot_id,
+                    MenuDaySlotModel.product_id == product_id,
+                    MenuDaySlotModel.is_deleted == False,
+                    # MenuDaySlotModel.is_available == True,
                     MenuDayModel.branch_id == branch_id,
+                    MenuDayModel.is_deleted == False,
+                    MenuDayModel.is_active == True,
                 )
                 .first()
             )
 
-            if not slot_exists:
+            if not slot:
                 return None
 
-        # Validar que el item padre pertenezca al mismo pedido.
+        # Validar entrada del menú, si corresponde.
+        if menu_entry_id:
+            entry = (
+                self._db.query(MenuDayEntryModel)
+                .join(
+                    MenuDayModel,
+                    MenuDayEntryModel.menu_day_id == MenuDayModel.id,
+                )
+                .filter(
+                    MenuDayEntryModel.id == menu_entry_id,
+                    MenuDayEntryModel.product_id == product_id,
+                    MenuDayEntryModel.is_deleted == False,
+                    MenuDayEntryModel.is_active == True,
+                    MenuDayModel.branch_id == branch_id,
+                    MenuDayModel.is_deleted == False,
+                    MenuDayModel.is_active == True,
+                )
+                .first()
+            )
+
+            if not entry:
+                return None
+
+        # Validar que el padre pertenezca al mismo pedido.
         if parent_item_id:
-            parent_exists = self._db.query(
-                OrderItemModel.id
-            ).filter(
-                OrderItemModel.id == parent_item_id,
-                OrderItemModel.order_id == order_id,
-                OrderItemModel.is_deleted == False,
-            ).first()
+            parent_exists = (
+                self._db.query(OrderItemModel.id)
+                .filter(
+                    OrderItemModel.id == parent_item_id,
+                    OrderItemModel.order_id == order_id,
+                    OrderItemModel.is_deleted == False,
+                )
+                .first()
+            )
 
             if not parent_exists:
                 return None
 
+        # Crear ítem.
         item = OrderItemModel(
             order_id=order_id,
             product_id=product_id,
-            sale_type=sale_type,
+            item_type=item_type,
             quantity=quantity,
             unit_price=unit_price,
             subtotal=subtotal,
             is_free=is_free,
-            is_auto=is_auto,
             variant_id=variant_id,
             menu_slot_id=menu_slot_id,
+            menu_entry_id=menu_entry_id,
             parent_item_id=parent_item_id,
             notes=notes,
         )
@@ -673,3 +758,35 @@ class OrderRepository:
         self._db.flush()
 
         return item
+   
+    def product_has_role(
+        self,
+        product_id: UUID,
+        branch_id: UUID,
+        role_code: str,
+    ) -> bool:
+
+        result = (
+            self._db.query(ProductRoleAssignmentModel.id)
+            .join(
+                ProductRoleModel,
+                ProductRoleModel.id == ProductRoleAssignmentModel.role_id
+            )
+            .join(
+                ProductModel,
+                ProductModel.id == ProductRoleAssignmentModel.product_id
+            )
+            .filter(
+                ProductModel.id == product_id,
+                ProductModel.branch_id == branch_id,
+                ProductModel.is_deleted.is_(False),
+                ProductModel.is_active.is_(True),
+                ProductModel.is_available.is_(True),
+                ProductRoleAssignmentModel.is_deleted.is_(False),
+                ProductRoleModel.is_deleted.is_(False),
+                ProductRoleModel.code == role_code,
+            )
+            .first()
+        )
+
+        return result is not None

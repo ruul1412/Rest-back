@@ -4,6 +4,8 @@ from fastapi import HTTPException
 from app.infrastructure.repositories.product_repository import ProductRepository
 from app.core.pagination import normalize_pagination, build_paginated_response
 
+UNSET = object()
+
 
 class ListProductsUseCase:
 
@@ -14,18 +16,32 @@ class ListProductsUseCase:
         self,
         branch_id: UUID,
         page: int = 1,
-        page_size: int | None = None
+        page_size: int | None = None,
+        category_id: UUID | None = None,
+        is_active: bool | None = None,
+        is_available: bool | None = None
     ) -> dict:
 
-        page, page_size, skip = normalize_pagination(page, page_size)
+        page, page_size, skip = normalize_pagination(
+            page,
+            page_size
+        )
 
         items = self._repo.get_all(
             branch_id=branch_id,
             skip=skip,
-            limit=page_size
+            limit=page_size,
+            category_id=category_id,
+            is_active=is_active,
+            is_available=is_available
         )
 
-        total = self._repo.count(branch_id)
+        total = self._repo.count(
+            branch_id=branch_id,
+            category_id=category_id,
+            is_active=is_active,
+            is_available=is_available
+        )
 
         return build_paginated_response(
             items,
@@ -33,6 +49,7 @@ class ListProductsUseCase:
             page,
             page_size
         )
+
 
     
 class GetProductUseCase:
@@ -136,23 +153,31 @@ class CreateProductUseCase:
         )
 
 
+
 class UpdateProductUseCase:
 
-    def __init__(self, repo: ProductRepository):
+    def __init__(
+        self,
+        repo: ProductRepository,
+        variant_repo,
+        component_repo
+    ):
         self._repo = repo
+        self._variant_repo = variant_repo
+        self._component_repo = component_repo
 
     def execute(
         self,
         product_id: UUID,
         branch_id: UUID,
-        name: str | None = None,
-        sale_price: float | None = None,
-        cost_price: float | None = None,
-        image_url: str | None = None,
-        type_id: UUID | None = None,
-        category_id: UUID | None = None,
-        is_available: bool | None = None,
-        is_active: bool | None = None
+        name=UNSET,
+        sale_price=UNSET,
+        cost_price=UNSET,
+        image_url=UNSET,
+        type_id=UNSET,
+        category_id=UNSET,
+        is_available=UNSET,
+        is_active=UNSET
     ):
 
         product = self._repo.get_by_id(product_id, branch_id)
@@ -163,8 +188,11 @@ class UpdateProductUseCase:
                 detail="Producto no encontrado"
             )
 
-        # Validar nombre
-        if name is not None:
+        # ------------------------------------------
+        # VALIDAR NOMBRE
+        # ------------------------------------------
+
+        if name is not UNSET:
             name = name.strip()
 
             if not name:
@@ -183,8 +211,14 @@ class UpdateProductUseCase:
                     detail="Ya existe otro producto con ese nombre"
                 )
 
-        # Determinar el tipo final
-        final_type_id = type_id if type_id is not None else product.type_id
+        # ------------------------------------------
+        # DETERMINAR TIPO FINAL
+        # ------------------------------------------
+
+        final_type_id = (
+            type_id if type_id is not UNSET
+            else product.type_id
+        )
 
         type_code = self._repo.get_type_code(final_type_id)
 
@@ -194,17 +228,50 @@ class UpdateProductUseCase:
                 detail="El tipo de producto no existe"
             )
 
-        # Validar categoría si se está modificando
-        if category_id is not None:
+        # ------------------------------------------
+        # VALIDAR CAMBIO DE TIPO
+        # ------------------------------------------
+
+        if final_type_id != product.type_id:
+
+            if self._variant_repo.has_any_by_product(product_id):
+                raise HTTPException(
+                    status_code=400,
+                    detail=(
+                        "No se puede cambiar el tipo de producto "
+                        "porque tiene variantes registradas"
+                    )
+                )
+
+            if (
+                self._component_repo.has_any_by_parent(product_id)
+                or self._component_repo.has_any_by_component(product_id)
+            ):
+                raise HTTPException(
+                    status_code=400,
+                    detail=(
+                        "No se puede cambiar el tipo de producto "
+                        "porque participa en una composición"
+                    )
+                )
+
+        # ------------------------------------------
+        # VALIDAR CATEGORÍA
+        # ------------------------------------------
+
+        if category_id is not UNSET:
             if not self._repo.category_exists(category_id, branch_id):
                 raise HTTPException(
                     status_code=400,
-                    detail="La categoría no existe en esta sucursal"
+                    detail="La categoría no existe o está inactiva en esta sucursal"
                 )
 
-        # Determinar el precio final
+        # ------------------------------------------
+        # DETERMINAR PRECIO FINAL
+        # ------------------------------------------
+
         final_sale_price = (
-            sale_price if sale_price is not None
+            sale_price if sale_price is not UNSET
             else product.sale_price
         )
 
@@ -214,7 +281,10 @@ class UpdateProductUseCase:
         elif final_sale_price is None:
             raise HTTPException(
                 status_code=400,
-                detail="El precio de venta es obligatorio para este tipo de producto"
+                detail=(
+                    "El precio de venta es obligatorio "
+                    "para este tipo de producto"
+                )
             )
 
         if final_sale_price is not None and final_sale_price < 0:
@@ -223,24 +293,42 @@ class UpdateProductUseCase:
                 detail="El precio de venta no puede ser negativo"
             )
 
-        if cost_price is not None and cost_price < 0:
+        # ------------------------------------------
+        # VALIDAR COSTO
+        # ------------------------------------------
+
+        final_cost_price = (
+            cost_price if cost_price is not UNSET
+            else product.cost_price
+        )
+
+        if final_cost_price is not None and final_cost_price < 0:
             raise HTTPException(
                 status_code=400,
                 detail="El costo del producto no puede ser negativo"
             )
 
+        # ------------------------------------------
+        # CONSTRUIR CAMPOS
+        # ------------------------------------------
+
         fields = {
+            "sale_price": final_sale_price
+        }
+
+        optional_fields = {
             "name": name,
-            "sale_price": final_sale_price,
-            "cost_price": cost_price,
+            "cost_price": final_cost_price,
+            "image_url": image_url,
             "type_id": type_id,
             "category_id": category_id,
             "is_available": is_available,
             "is_active": is_active
         }
 
-        if image_url is not None:
-            fields["image_url"] = image_url
+        for key, value in optional_fields.items():
+            if value is not UNSET:
+                fields[key] = value
 
         return self._repo.update(
             product_id=product_id,

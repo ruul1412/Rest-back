@@ -1,31 +1,39 @@
-from sqlalchemy import Column, String,ForeignKey, Boolean, UniqueConstraint
-from app.core.database import Base
-import uuid
+
+from sqlalchemy import (
+    Column,
+    String,
+    Boolean,
+    ForeignKey,
+    UniqueConstraint
+)
 from sqlalchemy.dialects.postgresql import UUID
-from app.infrastructure.db.mixins.auditable import AuditableBase
 from sqlalchemy.orm import relationship
+
+from app.core.database import Base
+from app.infrastructure.db.mixins.auditable import AuditableBase
+
+import uuid
+
 
 class CategoryModel(Base, AuditableBase):
     __tablename__ = "categories"
- 
-    id   = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    name = Column(String, nullable=False)
- 
-    products = relationship("ProductModel", back_populates="category")
 
-    __table_args__ = (
-        UniqueConstraint(
-            "branch_id",
-            "name",
-            name="uq_category_branch_name"
-        ),
+    id = Column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4
     )
 
-    is_additional = Column(
+    name = Column(
+        String(100),
+        nullable=False
+    )
+
+    allow_addons = Column(
         Boolean,
         nullable=False,
-        default=False,
-        server_default="false"
+        default=True,
+        server_default="true"
     )
 
     is_active = Column(
@@ -35,16 +43,27 @@ class CategoryModel(Base, AuditableBase):
         server_default="true"
     )
 
-    branch_id = Column( UUID(as_uuid=True),ForeignKey("branches.id"), nullable=False)
-    branch = relationship("BranchModel", back_populates="branch_categories")
+    branch_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("branches.id"),
+        nullable=False
+    )
 
-      # codigo = Column(
-        #     String,
-        #     nullable=True
-        # )
-        # 01 es menu
-        # 02 entrada
-        # 03 plato carta
-        # 04 otros
-    
-        # enum estatico
+    # Relaciones
+    branch = relationship(
+        "BranchModel",
+        back_populates="branch_categories"
+    )
+
+    products = relationship(
+        "ProductModel",
+        back_populates="category"
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "branch_id",
+            "name",
+            name="uq_category_branch_name"
+        ),
+    )

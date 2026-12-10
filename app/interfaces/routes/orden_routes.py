@@ -16,40 +16,59 @@ from app.interfaces.schemas.order_schema import (
     OrderStatusRequest,
 )
 
-from app.application.order.order_use_cases import (
+# ── Casos de uso: grupos ─────────────────────────────────────────────────────
+
+from app.application.groups.group_use_cases import (
     ListOrderGroupsUseCase,
     GetOrderGroupUseCase,
     CreateOrderGroupUseCase,
+)
+
+from app.application.groups.group_status_use_cases import (
     CloseOrderGroupUseCase,
     CancelOrderGroupUseCase,
+)
+
+# ── Casos de uso: pedidos ────────────────────────────────────────────────────
+
+from app.application.order.order_use_cases import (
     GetOrderUseCase,
     CreateOrderUseCase,
+)
+
+from app.application.order.order_status_use_cases import (
     UpdateOrderStatusUseCase,
 )
+
+# ── Dependencias de autenticación ────────────────────────────────────────────
 
 from app.interfaces.dependencies.auth_dependencies import (
     require_roles,
     get_current_auth_context,
 )
 
+# ── Repositorios ─────────────────────────────────────────────────────────────
+
 from app.infrastructure.repositories.order_repository import (
-    
     OrderRepository,
 )
+
 from app.infrastructure.repositories.order_group_repository import (
-    OrderGroupRepository
-    
-)
-from app.infrastructure.repositories.order_catalog_repository import (
-    OrderCatalogRepository
+    OrderGroupRepository,
 )
 
+from app.infrastructure.repositories.order_catalog_repository import (
+    OrderCatalogRepository,
+)
+
+# ── Catálogo de pedidos ──────────────────────────────────────────────────────
+
 from app.application.order.order_catalog_use_cases import (
-    GetOrderCatalogUseCase
+    GetOrderCatalogUseCase,
 )
 
 from app.interfaces.schemas.order_catalog_schema import (
-    OrderCatalogProductResponse
+    OrderCatalogProductResponse,
 )
 
 from app.domain.user.user_entity import UserEntity
@@ -58,7 +77,7 @@ from app.domain.user.user_entity import UserEntity
 router = APIRouter(prefix="/orders", tags=["Orders"])
 
 
-# ── Helpers ───────────────────────────────────────────────────────────────────
+# ── Helpers ──────────────────────────────────────────────────────────────────
 
 def route_message(message: str):
     def decorator(func):
@@ -71,7 +90,7 @@ def get_branch_id(context: dict) -> UUID:
     return UUID(str(context["payload"]["branch_id"]))
 
 
-# ── Roles ─────────────────────────────────────────────────────────────────────
+# ── Roles ────────────────────────────────────────────────────────────────────
 
 _admin = Depends(require_roles(["admin"]))
 
@@ -92,8 +111,7 @@ _close_order = Depends(
 )
 
 
-# ── OrderGroups ───────────────────────────────────────────────────────────────
-
+# ── Grupos de pedidos ────────────────────────────────────────────────────────
 
 @route_message("Grupos de pedido obtenidos correctamente")
 @router.get(
@@ -212,7 +230,8 @@ def cancel_group(
         raise
 
 
-# ── Orders ────────────────────────────────────────────────────────────────────
+# ── Catálogo para pedidos ────────────────────────────────────────────────────
+
 @route_message("Catálogo de productos obtenido correctamente")
 @router.get(
     "/catalog",
@@ -228,6 +247,9 @@ def get_order_catalog(
     return GetOrderCatalogUseCase(
         OrderCatalogRepository(db)
     ).execute(branch_id)
+
+
+# ── Pedidos ──────────────────────────────────────────────────────────────────
 
 @route_message("Pedido obtenido correctamente")
 @router.get(
@@ -274,9 +296,11 @@ def create_order(
         db.rollback()
         raise
 
+
 @route_message("Estado del pedido actualizado correctamente")
 @router.patch(
     "/{order_id}/status",
+    response_model=OrderResponse,
     dependencies=[_update_status],
 )
 def update_order_status(
@@ -299,4 +323,3 @@ def update_order_status(
     except Exception:
         db.rollback()
         raise
-

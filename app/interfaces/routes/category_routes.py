@@ -10,6 +10,7 @@ from app.core.database import get_db
 from app.interfaces.schemas.category_schema import (
     CategoryCreateRequest,
     CategoryUpdateRequest,
+    CategoryStatusRequest,
     CategoryResponse,
 )
 
@@ -27,7 +28,7 @@ from app.application.catalog.categories.category_use_cases import (
     GetCategoryUseCase,
     CreateCategoryUseCase,
     UpdateCategoryUseCase,
-    DeleteCategoryUseCase,
+    ChangeCategoryStatusUseCase,
 )
 
 
@@ -54,7 +55,10 @@ def get_branch_id(context: dict) -> UUID:
     return context["payload"]["branch_id"]
 
 
-@router.get("", dependencies=[_all_staff])
+@router.get(
+    "",
+    dependencies=[_all_staff],
+)
 def list_categories(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(
@@ -111,7 +115,7 @@ def create_category(
     result = CreateCategoryUseCase(repo).execute(
         branch_id=branch_id,
         name=data.name,
-        is_additional=data.is_additional,
+        allow_addons=data.allow_addons,
     )
 
     db.commit()
@@ -136,29 +140,31 @@ def update_category(
         category_id=category_id,
         branch_id=branch_id,
         name=data.name,
-        is_additional=data.is_additional,
-        is_active=data.is_active,
+        allow_addons=data.allow_addons,
     )
 
     db.commit()
     return result
 
 
-@router.delete(
-    "/{category_id}",
+@router.patch(
+    "/{category_id}/status",
+    response_model=CategoryResponse,
     dependencies=[_admin],
 )
-def delete_category(
+def change_category_status(
     category_id: UUID,
+    data: CategoryStatusRequest,
     context: dict = Depends(get_current_auth_context),
     db: Session = Depends(get_db),
 ):
     branch_id = get_branch_id(context)
     repo = CategoryRepository(db)
 
-    result = DeleteCategoryUseCase(repo).execute(
+    result = ChangeCategoryStatusUseCase(repo).execute(
         category_id=category_id,
         branch_id=branch_id,
+        is_active=data.is_active,
     )
 
     db.commit()

@@ -24,3 +24,7 @@ from app.infrastructure.models.branch_user_model import BranchUserModel
 from app.infrastructure.models.page_model import PageModel
 from app.infrastructure.models.role_page_model import RolePageModel
 from app.infrastructure.models.user_role_model import UserRoleModel
+from app.infrastructure.models.product_component_model import ProductComponentModel
+from app.infrastructure.models.product_role_assignment_model import ProductRoleAssignmentModel
+from app.infrastructure.models.product_role_model import ProductRoleModel
+

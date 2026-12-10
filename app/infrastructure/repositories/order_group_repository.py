@@ -14,10 +14,12 @@ from app.infrastructure.models.order_item_model import OrderItemModel
 from app.infrastructure.models.table_model import TableModel
 
 from app.domain.order.order_entity import (
-    OrderGroupEntity,
     OrderEntity,
     OrderItemEntity,
+    
 )
+
+from app.domain.order.order_group_entity import OrderGroupEntity
 from app.domain.enums.order_enum import OrderStatus
 
 
@@ -40,15 +42,15 @@ def _item_to_entity(item: OrderItemModel) -> OrderItemEntity:
         order_id=item.order_id,
         product_id=item.product_id,
         product_name=item.product.name if item.product else "",
-        sale_type=item.sale_type,
+        item_type=item.item_type,
         quantity=item.quantity,
         unit_price=item.unit_price,
         subtotal=item.subtotal,
         is_free=item.is_free,
-        is_auto=item.is_auto,
         variant_id=item.variant_id,
         variant_name=item.variant.name if item.variant else None,
         menu_slot_id=item.menu_slot_id,
+        menu_entry_id=item.menu_entry_id,
         parent_item_id=item.parent_item_id,
         notes=item.notes,
         children=[
@@ -317,7 +319,7 @@ class OrderGroupRepository:
                 OrderGroupModel.branch_id == branch_id,
                 OrderGroupModel.is_deleted == False,
                 OrderModel.is_deleted == False,
-                OrderModel.status != OrderStatus.cancelado,
+                OrderModel.status != OrderStatus.CANCELADO.value,
             )
             .scalar()
         )
@@ -356,10 +358,6 @@ class OrderGroupRepository:
         return True
 
     # --------------------------------------------------
-    # CANCELAR GRUPO
-    # --------------------------------------------------
-
-        # --------------------------------------------------
     # REABRIR GRUPO DESPUÉS DE CANCELAR UN PAGO
     # --------------------------------------------------
 
@@ -369,7 +367,6 @@ class OrderGroupRepository:
         branch_id: UUID,
     ) -> bool:
 
-        # 1. Buscar el grupo cerrado en la sucursal.
         group = self._base_query(branch_id).filter(
             OrderGroupModel.id == group_id,
             OrderGroupModel.status == "cerrado",
@@ -378,10 +375,8 @@ class OrderGroupRepository:
         if not group:
             return False
 
-        # 2. Si el grupo tiene mesa, verificar que pueda recuperarla.
         if group.table_id:
 
-            # Comprobar que no exista otro grupo abierto en esa mesa.
             existing_group = self._base_query(branch_id).filter(
                 OrderGroupModel.table_id == group.table_id,
                 OrderGroupModel.status == "abierto",
@@ -391,7 +386,6 @@ class OrderGroupRepository:
             if existing_group:
                 return False
 
-            # Comprobar que la mesa siga disponible.
             table = self.get_table(
                 table_id=group.table_id,
                 branch_id=branch_id,
@@ -400,20 +394,21 @@ class OrderGroupRepository:
             if not table:
                 return False
 
-            # No sobrescribir estados como reservada o inhabilitada.
             if table.status != "libre":
                 return False
 
             table.status = "ocupada"
 
-        # 3. Reabrir el grupo.
         group.status = "abierto"
         group.closed_at = None
 
         self._db.flush()
-
         return True
-    
+
+    # --------------------------------------------------
+    # CANCELAR GRUPO
+    # --------------------------------------------------
+
     def cancel(
         self,
         group_id: UUID,
@@ -431,6 +426,10 @@ class OrderGroupRepository:
         group.status = "cancelado"
         group.closed_at = datetime.now(LOCAL_TZ)
 
+        for order in group.orders:
+            if not order.is_deleted:
+                order.status = "cancelado"
+
         if group.table_id:
             self.update_table_status(
                 table_id=group.table_id,
@@ -440,3 +439,26 @@ class OrderGroupRepository:
 
         self._db.flush()
         return True
+
+    # --------------------------------------------------
+    # BLOQUEAR GRUPO
+    # --------------------------------------------------
+
+    def lock_group(
+        self,
+        group_id: UUID,
+        branch_id: UUID,
+    ) -> bool:
+
+        group = (
+            self._db.query(OrderGroupModel)
+            .filter(
+                OrderGroupModel.id == group_id,
+                OrderGroupModel.branch_id == branch_id,
+                OrderGroupModel.is_deleted == False,
+            )
+            .with_for_update()
+            .first()
+        )
+
+        return group is not None

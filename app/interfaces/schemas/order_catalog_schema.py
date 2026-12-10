@@ -2,7 +2,7 @@ from uuid import UUID
 from decimal import Decimal
 from typing import Optional
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class OrderCatalogVariantResponse(BaseModel):
@@ -28,11 +28,16 @@ class OrderCatalogProductResponse(BaseModel):
 
     category_id: UUID
     category_name: Optional[str] = None
+    allow_addons: bool = False
+    role_code: Optional[str] = None
+    roles: list[dict] = Field(default_factory=list)
 
     type_id: UUID
     type_code: Optional[str] = None
     type_name: Optional[str] = None
 
-    variants: list[OrderCatalogVariantResponse] = []
+    variants: list[OrderCatalogVariantResponse] = Field(
+        default_factory=list
+    )
 
     model_config = ConfigDict(from_attributes=True)

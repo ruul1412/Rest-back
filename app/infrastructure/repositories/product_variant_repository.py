@@ -283,3 +283,27 @@ class ProductVariantRepository:
         self._db.refresh(model)
 
         return self._to_entity(model)
+
+    def has_any_by_product(
+        self,
+        product_id: UUID
+    ) -> bool:
+
+        return (
+            self._db.query(ProductVariantModel.id)
+            .filter(
+                ProductVariantModel.product_id == product_id
+            )
+            .first()
+            is not None
+        )
+
+    def has_any_by_product(self, product_id: UUID) -> bool:
+        return (
+            self._db.query(ProductVariantModel.id)
+            .filter(
+                ProductVariantModel.product_id == product_id
+            )
+            .first()
+            is not None
+        )
