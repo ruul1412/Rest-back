@@ -6,6 +6,7 @@ from app.interfaces.schemas.report_schema import (
     DailySummaryResponse, PaymentMethodSummary,
     TopProductResponse, MenuDayReportResponse,
     MenuSlotReportResponse, PaymentRangeResponse,
+    PaymentReportDetail, PaymentReportOrder, PaymentReportItem,
     DashboardSummaryResponse, KpiValue,
     SalesByHourResponse, HourlySales,
     OrderStatusResponse, OrderStatusCount,
@@ -81,6 +82,26 @@ class PaymentRangeUseCase:
             total_paid=data["total_paid"],
             payment_methods=[
                 PaymentMethodSummary(**m) for m in data["payment_methods"]
+            ],
+            payments=[
+                PaymentReportDetail(
+                    **{
+                        **payment,
+                        "orders": [
+                            PaymentReportOrder(
+                                **{
+                                    **order,
+                                    "items": [
+                                        PaymentReportItem(**item)
+                                        for item in order["items"]
+                                    ],
+                                }
+                            )
+                            for order in payment["orders"]
+                        ],
+                    }
+                )
+                for payment in data["payments"]
             ],
         )
 

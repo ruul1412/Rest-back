@@ -1,7 +1,8 @@
 from pydantic import BaseModel
 from typing import Optional
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
+from uuid import UUID
 
 
 # ── Resumen diario (legacy, se mantiene por compatibilidad) ───────────────────
@@ -52,12 +53,42 @@ class MenuDayReportResponse(BaseModel):
 
 # ── Reporte de pagos por rango ────────────────────────────────────────────────
 
+class PaymentReportItem(BaseModel):
+    item_id:       UUID
+    product_id:    UUID
+    product_name:  str
+    variant_name:  Optional[str] = None
+    sale_type:     str
+    quantity:      int
+    unit_price:    Decimal
+    subtotal:      Decimal
+
+
+class PaymentReportOrder(BaseModel):
+    order_id: UUID
+    type:     Optional[str] = None
+    notes:    Optional[str] = None
+    total:    Decimal
+    items:    list[PaymentReportItem] = []
+
+
+class PaymentReportDetail(BaseModel):
+    payment_id:   UUID
+    group_id:     UUID
+    amount:       Decimal
+    pagado_at:    Optional[datetime] = None
+    customer_name: Optional[str] = None
+    table_id:     Optional[UUID] = None
+    orders:       list[PaymentReportOrder] = []
+
+
 class PaymentRangeResponse(BaseModel):
     date_from:     date
     date_to:       date
     total_revenue: Decimal
     total_paid:    int
     payment_methods: list[PaymentMethodSummary] = []
+    payments:      list[PaymentReportDetail] = []
 
 
 # ── Dashboard: KPIs con comparativo ────────────────────────────────────────────

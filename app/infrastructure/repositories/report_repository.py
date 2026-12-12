@@ -14,6 +14,7 @@ from app.infrastructure.models.menu_day_model import MenuDayModel
 from app.infrastructure.models.menu_day_slot_model import MenuDaySlotModel
 from app.infrastructure.models.product_model import ProductModel
 from app.infrastructure.models.category_model import CategoryModel
+from app.infrastructure.models.product_varient_model import ProductVariantModel
 
 # Zona horaria del local — Perú no tiene horario de verano, offset fijo -05:00.
 # Mismo criterio que ya usa order_repository.py: convertir límites de día
@@ -251,6 +252,106 @@ class ReportRepository:
             .all()
         )
 
+        payment_rows = (
+            self._db.query(
+                PaymentModel.id.label("payment_id"),
+                PaymentModel.group_id,
+                PaymentModel.amount,
+                PaymentModel.pagado_at,
+                OrderGroupModel.customer_name,
+                OrderGroupModel.table_id,
+            )
+            .join(OrderGroupModel, OrderGroupModel.id == PaymentModel.group_id)
+            .filter(
+                PaymentModel.pagado_at >= start_utc,
+                PaymentModel.pagado_at < end_utc,
+                PaymentModel.status == "pagado",
+            )
+            .order_by(PaymentModel.pagado_at.asc())
+            .all()
+        )
+
+        detail_rows = (
+            self._db.query(
+                PaymentModel.id.label("payment_id"),
+                OrderModel.id.label("order_id"),
+                OrderModel.type,
+                OrderModel.notes,
+                OrderModel.total.label("order_total"),
+                OrderItemModel.id.label("item_id"),
+                OrderItemModel.product_id,
+                ProductModel.name.label("product_name"),
+                ProductVariantModel.name.label("variant_name"),
+                OrderItemModel.sale_type,
+                OrderItemModel.quantity,
+                OrderItemModel.unit_price,
+                OrderItemModel.subtotal,
+            )
+            .select_from(PaymentModel)
+            .join(OrderGroupModel, OrderGroupModel.id == PaymentModel.group_id)
+            .join(OrderModel, OrderModel.group_id == OrderGroupModel.id)
+            .outerjoin(OrderItemModel, OrderItemModel.order_id == OrderModel.id)
+            .outerjoin(ProductModel, ProductModel.id == OrderItemModel.product_id)
+            .outerjoin(
+                ProductVariantModel,
+                ProductVariantModel.id == OrderItemModel.variant_id,
+            )
+            .filter(
+                PaymentModel.pagado_at >= start_utc,
+                PaymentModel.pagado_at < end_utc,
+                PaymentModel.status == "pagado",
+            )
+            .order_by(
+                PaymentModel.pagado_at.asc(),
+                OrderModel.created_at.asc(),
+                OrderItemModel.created_at.asc(),
+            )
+            .all()
+        )
+
+        payments_by_id: dict[object, dict] = {}
+        for row in payment_rows:
+            payments_by_id[row.payment_id] = {
+                "payment_id": row.payment_id,
+                "group_id": row.group_id,
+                "amount": Decimal(str(row.amount)),
+                "pagado_at": row.pagado_at,
+                "customer_name": row.customer_name,
+                "table_id": row.table_id,
+                "orders": [],
+            }
+
+        orders_by_payment: dict[object, dict[object, dict]] = {}
+        for row in detail_rows:
+            payment = payments_by_id.get(row.payment_id)
+            if payment is None:
+                continue
+
+            orders = orders_by_payment.setdefault(row.payment_id, {})
+            order = orders.get(row.order_id)
+            if order is None:
+                order = {
+                    "order_id": row.order_id,
+                    "type": row.type,
+                    "notes": row.notes,
+                    "total": Decimal(str(row.order_total)),
+                    "items": [],
+                }
+                orders[row.order_id] = order
+                payment["orders"].append(order)
+
+            if row.item_id is not None:
+                order["items"].append({
+                    "item_id": row.item_id,
+                    "product_id": row.product_id,
+                    "product_name": row.product_name,
+                    "variant_name": row.variant_name,
+                    "sale_type": row.sale_type,
+                    "quantity": int(row.quantity),
+                    "unit_price": Decimal(str(row.unit_price)),
+                    "subtotal": Decimal(str(row.subtotal)),
+                })
+
         return {
             "date_from":     date_from,
             "date_to":       date_to,
@@ -260,6 +361,7 @@ class ReportRepository:
                 {"method": m.method, "total": Decimal(str(m.total)), "count": m.count}
                 for m in methods
             ],
+            "payments": list(payments_by_id.values()),
         }
 
     # ── Dashboard: KPIs con comparativo vs periodo anterior ────────────────────
