@@ -12,7 +12,8 @@ from app.infrastructure.repositories.product_type_repository import (
 
 from app.application.catalog.product_types.product_type_use_cases import (
     ListProductTypesUseCase,
-    GetProductTypeUseCase
+    GetProductTypeUseCase,
+    GetProductTypeByCodeUseCase
 )
 
 from app.interfaces.schemas.product_type_schema import (
@@ -53,3 +54,17 @@ def get_product_type(
     use_case = GetProductTypeUseCase(repo)
 
     return use_case.execute(type_id)
+
+@router.get(
+    "/code/{code}",
+    response_model=ProductTypeResponse
+)
+def get_product_type_by_code(
+    code: str,
+    db: Session = Depends(get_db)
+):
+    repo = ProductTypeRepository(db)
+
+    use_case = GetProductTypeByCodeUseCase(repo)
+
+    return use_case.execute(code)

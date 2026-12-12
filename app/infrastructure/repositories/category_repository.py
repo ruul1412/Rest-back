@@ -5,7 +5,6 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 
 from app.infrastructure.models.category_model import CategoryModel
-from app.infrastructure.models.product_model import ProductModel
 from app.domain.category.category_entity import CategoryEntity
 
 
@@ -13,7 +12,7 @@ def _to_entity(m: CategoryModel) -> CategoryEntity:
     return CategoryEntity(
         id=m.id,
         name=m.name,
-        is_additional=m.is_additional,
+        allow_addons=m.allow_addons,
         is_active=m.is_active
     )
 
@@ -95,13 +94,13 @@ class CategoryRepository:
         self,
         name: str,
         branch_id: UUID,
-        is_additional: bool = False
+        allow_addons: bool = True
     ) -> CategoryEntity:
 
         m = CategoryModel(
             name=name.strip(),
             branch_id=branch_id,
-            is_additional=is_additional,
+            allow_addons=allow_addons,
             is_active=True
         )
 
@@ -111,7 +110,6 @@ class CategoryRepository:
 
         return _to_entity(m)
 
-    
     def update(
         self,
         category_id: UUID,
@@ -119,7 +117,6 @@ class CategoryRepository:
         **fields
     ) -> Optional[CategoryEntity]:
 
-        # Buscar la categoría dentro de la sucursal
         m = (
             self._db.query(CategoryModel)
             .filter(
@@ -130,18 +127,14 @@ class CategoryRepository:
             .first()
         )
 
-        # Verificar si existe
         if not m:
             return None
 
-        # Campos que se pueden modificar
         allowed_fields = {
             "name",
-            "is_additional",
-            "is_active"
+            "allow_addons"
         }
 
-        # Actualizar únicamente los campos permitidos
         for key, value in fields.items():
 
             if key not in allowed_fields or value is None:
@@ -150,24 +143,18 @@ class CategoryRepository:
             if key == "name":
                 value = value.strip()
 
-                if not value:
-                    raise ValueError(
-                        "El nombre de la categoría es obligatorio"
-                    )
-
             setattr(m, key, value)
 
-        # Enviar cambios a la base de datos
         self._db.flush()
 
-        # Convertir el modelo en entidad
         return _to_entity(m)
 
-    def delete(
+    def change_status(
         self,
         category_id: UUID,
-        branch_id: UUID
-    ) -> bool:
+        branch_id: UUID,
+        is_active: bool
+    ) -> Optional[CategoryEntity]:
 
         m = (
             self._db.query(CategoryModel)
@@ -180,28 +167,10 @@ class CategoryRepository:
         )
 
         if not m:
-            return False
+            return None
 
-        m.is_deleted = True
-        m.is_active = False
+        m.is_active = is_active
 
         self._db.flush()
 
-        return True
-
-    def has_products(
-        self,
-        category_id: UUID,
-        branch_id: UUID
-    ) -> bool:
-
-        return (
-            self._db.query(ProductModel.id)
-            .filter(
-                ProductModel.category_id == category_id,
-                ProductModel.branch_id == branch_id,
-                ProductModel.is_deleted == False
-            )
-            .first()
-            is not None
-        )
+        return _to_entity(m)

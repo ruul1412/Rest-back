@@ -4,7 +4,10 @@ from uuid import UUID
 from fastapi import HTTPException
 
 from app.infrastructure.repositories.category_repository import CategoryRepository
-from app.core.pagination import normalize_pagination, build_paginated_response
+from app.core.pagination import (
+    normalize_pagination,
+    build_paginated_response
+)
 
 
 class ListCategoriesUseCase:
@@ -19,7 +22,10 @@ class ListCategoriesUseCase:
         page_size: int | None = None
     ) -> dict:
 
-        page, page_size, skip = normalize_pagination(page, page_size)
+        page, page_size, skip = normalize_pagination(
+            page,
+            page_size
+        )
 
         items = self._repo.get_all(
             branch_id=branch_id,
@@ -71,7 +77,7 @@ class CreateCategoryUseCase:
         self,
         branch_id: UUID,
         name: str,
-        is_additional: bool = False
+        allow_addons: bool = True
     ):
 
         name = name.strip()
@@ -91,7 +97,7 @@ class CreateCategoryUseCase:
         return self._repo.create(
             name=name,
             branch_id=branch_id,
-            is_additional=is_additional
+            allow_addons=allow_addons
         )
 
 
@@ -105,8 +111,7 @@ class UpdateCategoryUseCase:
         category_id: UUID,
         branch_id: UUID,
         name: str | None = None,
-        is_additional: bool | None = None,
-        is_active: bool | None = None
+        allow_addons: bool | None = None
     ):
 
         category = self._repo.get_by_id(
@@ -121,6 +126,7 @@ class UpdateCategoryUseCase:
             )
 
         if name is not None:
+
             name = name.strip()
 
             if not name:
@@ -143,12 +149,11 @@ class UpdateCategoryUseCase:
             category_id=category_id,
             branch_id=branch_id,
             name=name,
-            is_additional=is_additional,
-            is_active=is_active
+            allow_addons=allow_addons
         )
 
 
-class DeleteCategoryUseCase:
+class ChangeCategoryStatusUseCase:
 
     def __init__(self, repo: CategoryRepository):
         self._repo = repo
@@ -156,12 +161,14 @@ class DeleteCategoryUseCase:
     def execute(
         self,
         category_id: UUID,
-        branch_id: UUID
+        branch_id: UUID,
+        is_active: bool
     ):
 
-        category = self._repo.get_by_id(
-            category_id,
-            branch_id
+        category = self._repo.change_status(
+            category_id=category_id,
+            branch_id=branch_id,
+            is_active=is_active
         )
 
         if not category:
@@ -170,24 +177,4 @@ class DeleteCategoryUseCase:
                 detail="Categoría no encontrada"
             )
 
-        if self._repo.has_products(
-            category_id,
-            branch_id
-        ):
-            raise HTTPException(
-                status_code=400,
-                detail="No se puede eliminar la categoría porque tiene productos asociados"
-            )
-
-        if not self._repo.delete(
-            category_id,
-            branch_id
-        ):
-            raise HTTPException(
-                status_code=400,
-                detail="No se pudo eliminar la categoría"
-            )
-
-        return {
-            "detail": "Categoría eliminada correctamente"
-        }
+        return category

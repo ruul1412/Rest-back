@@ -1,3 +1,4 @@
+
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
@@ -5,39 +6,63 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.database import get_db
+
 from app.interfaces.schemas.table_schema import (
-    TableCreateRequest, TableUpdateRequest,
-    TableStatusRequest, TableResponse,
+    TableCreateRequest,
+    TableUpdateRequest,
+    TableStatusRequest,
 )
+
 from app.application.table.table_use_cases import (
-    ListTablesUseCase, CreateTableUseCase, UpdateTableUseCase,
-    UpdateTableStatusUseCase, DeleteTableUseCase,ListTablesDescripUseCase
+    ListTablesDescripUseCase,
+    ListTablesUseCase,
+    CreateTableUseCase,
+    UpdateTableUseCase,
+    UpdateTableStatusUseCase,
+    DeleteTableUseCase,
 )
-from app.interfaces.dependencies.auth_dependencies import require_roles
+
+from app.interfaces.dependencies.auth_dependencies import (
+    get_current_auth_context,
+    require_roles,
+)
+
 from app.infrastructure.repositories.table_repository import TableRepository
 from app.infrastructure.unit_of_work import UnitOfWork
+
 
 router = APIRouter(prefix="/tables", tags=["Tables"])
 
 
-def route_message(message: str):
-    def decorator(func):
-        func.response_message = message
-        return func
-    return decorator
+# --------------------------------------------------
+# DEPENDENCIAS
+# --------------------------------------------------
 
-
-_admin      = Depends(require_roles(["admin"]))
-_all_staff  = Depends(require_roles(["admin", "mesero", "cajero", "cocina", "bartender"]))
-_table_ops  = Depends(require_roles(["admin", "mesero", "cajero"]))
-
-
-def _repo(db: Session = Depends(get_db)) -> TableRepository:
+def _repo(db: Session = Depends(get_db)):
     return TableRepository(db)
 
-@route_message("Mesas obtenidas correctamente")
+
+_admin = Depends(require_roles(["admin"]))
+
+_all_staff = Depends(
+    require_roles(["admin", "mesero", "cajero", "cocina", "bartender"])
+)
+
+_table_ops = Depends(
+    require_roles(["admin", "mesero", "cajero"])
+)
+
+
+def get_branch_id(context: dict) -> UUID:
+    return context["payload"]["branch_id"]
+
+
+# --------------------------------------------------
+# LISTAR MESAS POR DESCRIPCIÓN / UBICACIÓN
+# --------------------------------------------------
+
 @router.get("/descrip", dependencies=[_all_staff])
-def list_tables(
+def list_tables_descrip(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(
         default=settings.DEFAULT_PAGE_SIZE,
@@ -45,55 +70,138 @@ def list_tables(
         le=settings.MAX_PAGE_SIZE
     ),
     description: str | None = Query(default=None),
+    context: dict = Depends(get_current_auth_context),
     repo: TableRepository = Depends(_repo),
 ):
+    branch_id = get_branch_id(context)
+
     return ListTablesDescripUseCase(repo).execute(
+        branch_id=branch_id,
         page=page,
         page_size=page_size,
         description=description
     )
 
-@route_message("Mesas obtenidas correctamente")
+
+# --------------------------------------------------
+# LISTAR TODAS LAS MESAS
+# --------------------------------------------------
+
 @router.get("", dependencies=[_all_staff])
 def list_tables(
     page: int = Query(default=1, ge=1),
-    page_size: int = Query(default=settings.DEFAULT_PAGE_SIZE, ge=1, le=settings.MAX_PAGE_SIZE),
+    page_size: int = Query(
+        default=settings.DEFAULT_PAGE_SIZE,
+        ge=1,
+        le=settings.MAX_PAGE_SIZE
+    ),
+    context: dict = Depends(get_current_auth_context),
     repo: TableRepository = Depends(_repo),
 ):
-    return ListTablesUseCase(repo).execute(page=page, page_size=page_size)
+    branch_id = get_branch_id(context)
+
+    return ListTablesUseCase(repo).execute(
+        branch_id=branch_id,
+        page=page,
+        page_size=page_size
+    )
 
 
-@route_message("Mesa creada correctamente")
-@router.post("", response_model=TableResponse, status_code=201, dependencies=[_admin])
-def create_table(data: TableCreateRequest, db: Session = Depends(get_db)):
+# --------------------------------------------------
+# CREAR MESA
+# --------------------------------------------------
+
+@router.post("", dependencies=[_admin])
+def create_table(
+    data: TableCreateRequest,
+    context: dict = Depends(get_current_auth_context),
+    db: Session = Depends(get_db),
+):
+    branch_id = get_branch_id(context)
+
     uow = UnitOfWork(db)
-    result = CreateTableUseCase(uow.tables).execute(data)
+
+    result = CreateTableUseCase(uow.tables).execute(
+        data=data,
+        branch_id=branch_id
+    )
+
     uow.commit()
+
     return result
 
 
-@route_message("Mesa actualizada correctamente")
-@router.put("/{table_id}", response_model=TableResponse, dependencies=[_admin])
-def update_table(table_id: UUID, data: TableUpdateRequest, db: Session = Depends(get_db)):
+# --------------------------------------------------
+# ACTUALIZAR MESA
+# --------------------------------------------------
+
+@router.put("/{table_id}", dependencies=[_admin])
+def update_table(
+    table_id: UUID,
+    data: TableUpdateRequest,
+    context: dict = Depends(get_current_auth_context),
+    db: Session = Depends(get_db),
+):
+    branch_id = get_branch_id(context)
+
     uow = UnitOfWork(db)
-    result = UpdateTableUseCase(uow.tables).execute(table_id, data)
+
+    result = UpdateTableUseCase(uow.tables).execute(
+        table_id=table_id,
+        data=data,
+        branch_id=branch_id
+    )
+
     uow.commit()
+
     return result
 
 
-@route_message("Estado de la mesa actualizado correctamente")
-@router.patch("/{table_id}/status", response_model=TableResponse, dependencies=[_table_ops])
-def update_status(table_id: UUID, data: TableStatusRequest, db: Session = Depends(get_db)):
+# --------------------------------------------------
+# ACTUALIZAR ESTADO
+# --------------------------------------------------
+
+@router.patch("/{table_id}/status", dependencies=[_table_ops])
+def update_table_status(
+    table_id: UUID,
+    data: TableStatusRequest,
+    context: dict = Depends(get_current_auth_context),
+    db: Session = Depends(get_db),
+):
+    branch_id = get_branch_id(context)
+
     uow = UnitOfWork(db)
-    result = UpdateTableStatusUseCase(uow.tables).execute(table_id, data)
+
+    result = UpdateTableStatusUseCase(uow.tables).execute(
+        table_id=table_id,
+        data=data,
+        branch_id=branch_id
+    )
+
     uow.commit()
+
     return result
 
 
-@route_message("Mesa eliminada correctamente")
+# --------------------------------------------------
+# ELIMINAR MESA
+# --------------------------------------------------
+
 @router.delete("/{table_id}", dependencies=[_admin])
-def delete_table(table_id: UUID, db: Session = Depends(get_db)):
+def delete_table(
+    table_id: UUID,
+    context: dict = Depends(get_current_auth_context),
+    db: Session = Depends(get_db),
+):
+    branch_id = get_branch_id(context)
+
     uow = UnitOfWork(db)
-    result = DeleteTableUseCase(uow.tables).execute(table_id)
+
+    result = DeleteTableUseCase(uow.tables).execute(
+        table_id=table_id,
+        branch_id=branch_id
+    )
+
     uow.commit()
+
     return result

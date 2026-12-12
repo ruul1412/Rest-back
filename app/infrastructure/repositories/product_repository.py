@@ -2,16 +2,40 @@
 from typing import Optional
 from uuid import UUID
 
-from sqlalchemy.orm import Session
-
+from sqlalchemy.orm import (
+    Session,
+    joinedload,
+    selectinload
+)
+from app.infrastructure.models.product_role_model import ProductRoleModel
 from app.infrastructure.models.product_model import ProductModel
 from app.infrastructure.models.category_model import CategoryModel
 from app.infrastructure.models.product_type_model import ProductTypeModel
+from app.infrastructure.models.product_role_assignment_model import (
+    ProductRoleAssignmentModel
+)
 
 from app.domain.product.product_entity import ProductEntity
+from app.domain.productRole.product_role_entity import ProductRoleEntity
 
 
 def _to_entity(m: ProductModel) -> ProductEntity:
+
+    roles = [
+        ProductRoleEntity(
+            id=assignment.role.id,
+            code=assignment.role.code,
+            name=assignment.role.name,
+            description=assignment.role.description
+        )
+        for assignment in m.role_assignments
+        if (
+            not assignment.is_deleted
+            and assignment.role is not None
+            and not assignment.role.is_deleted
+        )
+    ]
+
     return ProductEntity(
         id=m.id,
         name=m.name,
@@ -24,7 +48,8 @@ def _to_entity(m: ProductModel) -> ProductEntity:
         type_code=m.product_type.code if m.product_type else None,
         type_name=m.product_type.name if m.product_type else None,
         cost_price=m.cost_price,
-        image_url=m.image_url
+        image_url=m.image_url,
+        roles=roles
     )
 
 
@@ -33,27 +58,76 @@ class ProductRepository:
     def __init__(self, db: Session):
         self._db = db
 
-    def count(self, branch_id: UUID) -> int:
-        return (
-            self._db.query(ProductModel.id)
-            .filter(
-                ProductModel.branch_id == branch_id,
-                ProductModel.is_deleted.is_(False)
-            )
-            .count()
+    def _with_relations(self, query):
+        return query.options(
+            joinedload(ProductModel.category),
+            joinedload(ProductModel.product_type),
+            selectinload(ProductModel.role_assignments)
+            .joinedload(ProductRoleAssignmentModel.role)
         )
+
+    
+    def count(
+        self,
+        branch_id: UUID,
+        category_id: UUID | None = None,
+        is_active: bool | None = None,
+        is_available: bool | None = None
+    ) -> int:
+
+        q = self._db.query(ProductModel.id).filter(
+            ProductModel.branch_id == branch_id,
+            ProductModel.is_deleted.is_(False)
+        )
+
+        if category_id is not None:
+            q = q.filter(
+                ProductModel.category_id == category_id
+            )
+
+        if is_active is not None:
+            q = q.filter(
+                ProductModel.is_active.is_(is_active)
+            )
+
+        if is_available is not None:
+            q = q.filter(
+                ProductModel.is_available.is_(is_available)
+            )
+
+        return q.count()
 
     def get_all(
         self,
         branch_id: UUID,
         skip: int = 0,
-        limit: int | None = None
+        limit: int | None = None,
+        category_id: UUID | None = None,
+        is_active: bool | None = None,
+        is_available: bool | None = None
     ) -> list[ProductEntity]:
 
         q = self._db.query(ProductModel).filter(
             ProductModel.branch_id == branch_id,
             ProductModel.is_deleted.is_(False)
         )
+
+        if category_id is not None:
+            q = q.filter(
+                ProductModel.category_id == category_id
+            )
+
+        if is_active is not None:
+            q = q.filter(
+                ProductModel.is_active.is_(is_active)
+            )
+
+        if is_available is not None:
+            q = q.filter(
+                ProductModel.is_available.is_(is_available)
+            )
+
+        q = self._with_relations(q)
 
         q = q.order_by(ProductModel.name)
 
@@ -65,21 +139,61 @@ class ProductRepository:
 
         return [_to_entity(m) for m in q.all()]
 
+    def get_by_role(
+        self,
+        branch_id: UUID,
+        role_code: str
+    ) -> list[ProductEntity]:
+
+        q = (
+            self._db.query(ProductModel)
+            .join(
+                ProductRoleAssignmentModel,
+                ProductRoleAssignmentModel.product_id == ProductModel.id
+            )
+            .join(
+                ProductRoleAssignmentModel.role
+            )
+            .filter(
+                ProductModel.branch_id == branch_id,
+                ProductModel.is_deleted.is_(False),
+                ProductModel.is_active.is_(True),
+                ProductModel.is_available.is_(True),
+
+                ProductRoleAssignmentModel.is_deleted.is_(False),
+
+                ProductRoleAssignmentModel.role.has(
+                    ProductRoleModel.is_deleted.is_(False)
+                ),
+
+                ProductRoleAssignmentModel.role.has(
+                    ProductRoleModel.code == role_code.strip().upper()
+                )
+            )
+            .distinct()
+        )
+
+        q = self._with_relations(q)
+
+        q = q.order_by(ProductModel.name)
+
+        return [_to_entity(m) for m in q.all()]
+
     def get_by_id(
         self,
         product_id: UUID,
         branch_id: UUID
     ) -> Optional[ProductEntity]:
 
-        m = (
-            self._db.query(ProductModel)
-            .filter(
-                ProductModel.id == product_id,
-                ProductModel.branch_id == branch_id,
-                ProductModel.is_deleted.is_(False)
-            )
-            .first()
+        q = self._db.query(ProductModel).filter(
+            ProductModel.id == product_id,
+            ProductModel.branch_id == branch_id,
+            ProductModel.is_deleted.is_(False)
         )
+
+        q = self._with_relations(q)
+
+        m = q.first()
 
         return _to_entity(m) if m else None
 
@@ -112,7 +226,8 @@ class ProductRepository:
             .filter(
                 CategoryModel.id == category_id,
                 CategoryModel.branch_id == branch_id,
-                CategoryModel.is_deleted.is_(False)
+                CategoryModel.is_deleted.is_(False),
+                CategoryModel.is_active.is_(True)
             )
             .first()
             is not None
@@ -129,6 +244,7 @@ class ProductRepository:
             .first()
             is not None
         )
+
     def create(
         self,
         name: str,
@@ -213,11 +329,18 @@ class ProductRepository:
 
             setattr(m, key, value)
 
-
         self._db.flush()
 
-        return _to_entity(m)
-    
+        # Recargar las relaciones para devolver la entidad completa.
+        q = self._db.query(ProductModel).filter(
+            ProductModel.id == product_id,
+            ProductModel.branch_id == branch_id
+        )
+
+        m = self._with_relations(q).first()
+
+        return _to_entity(m) if m else None
+
     def delete(
         self,
         product_id: UUID,
@@ -256,4 +379,21 @@ class ProductRepository:
             .first()
         )
 
-        return product_type.code if product_type else None  
+        return product_type.code if product_type else None
+
+    def exists(
+        self,
+        product_id: UUID,
+        branch_id: UUID
+    ) -> bool:
+
+        return (
+            self._db.query(ProductModel.id)
+            .filter(
+                ProductModel.id == product_id,
+                ProductModel.branch_id == branch_id,
+                ProductModel.is_deleted.is_(False)
+            )
+            .first()
+            is not None
+        )

@@ -5,6 +5,15 @@ from decimal import Decimal
 from typing import Optional
 
 
+class ProductRoleResponse(BaseModel):
+    id: UUID
+    code: str
+    name: str
+    description: Optional[str] = None
+
+    model_config = {"from_attributes": True}
+
+
 class ProductCreateRequest(BaseModel):
 
     name: str = Field(min_length=1)
@@ -33,7 +42,7 @@ class ProductCreateRequest(BaseModel):
 
         return v
 
-    
+
 class ProductResponse(BaseModel):
 
     id: UUID
@@ -53,6 +62,8 @@ class ProductResponse(BaseModel):
     type_id: UUID
     type_code: Optional[str] = None
     type_name: Optional[str] = None
+
+    roles: list[ProductRoleResponse] = Field(default_factory=list)
 
     model_config = {"from_attributes": True}
 
@@ -88,4 +99,3 @@ class ProductUpdateRequest(BaseModel):
                 raise ValueError("El nombre del producto es obligatorio")
 
         return v
-

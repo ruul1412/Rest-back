@@ -14,7 +14,7 @@ class OrderModel(Base, AuditableBase):
 
     id       = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     group_id = Column(UUID(as_uuid=True), ForeignKey("order_groups.id"), nullable=False)
-    status   = Column(String(20), default=OrderStatus.pendiente, nullable=False)
+    status   = Column(String(20), default=OrderStatus.PENDIENTE, nullable=False)
     type     = Column(String(20), nullable=True)  # pido de orden llevar / mesa / delivery
     total    = Column(Numeric(12, 2), nullable=False, default=0)
     notes    = Column(String, nullable=True)       # comentario adicional a un pedido
@@ -22,4 +22,8 @@ class OrderModel(Base, AuditableBase):
 
 
     group       = relationship("OrderGroupModel", back_populates="orders")
-    order_items = relationship("OrderItemModel",  back_populates="order", cascade="all, delete-orphan")
+
+    order_items = relationship(
+    "OrderItemModel",
+    back_populates="order"
+)

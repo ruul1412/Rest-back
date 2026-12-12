@@ -5,6 +5,7 @@ from typing import Optional
 from uuid import UUID
 
 from app.domain.productVariant.variant_entity import ProductVariantEntity
+from app.domain.productRole.product_role_entity import ProductRoleEntity
 
 
 @dataclass
@@ -28,3 +29,5 @@ class ProductEntity:
     image_url: Optional[str] = None
 
     variants: list[ProductVariantEntity] = field(default_factory=list)
+
+    roles: list[ProductRoleEntity] = field(default_factory=list)
