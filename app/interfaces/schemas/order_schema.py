@@ -1,12 +1,25 @@
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, field_validator, Field
 from typing import Optional
 from uuid import UUID
 from decimal import Decimal
 from datetime import datetime
 
 SALE_TYPES = {"menu", "carta", "adicional", "entrada"}
-GROUP_STATUSES = {"abierto", "cerrado", "cancelado"}
-ORDER_STATUSES = {"pendiente", "en_proceso", "listo", "entregado", "cancelado"}
+# ORDER_STATUSES = {
+#     "pendiente",
+#     "preparacion",
+#     "listo",
+#     "entregado",
+#     "cancelado"
+# }
+
+ORDER_STATUSES = {
+    "pendiente",
+    "en_proceso",
+    "listo",
+    "entregado",
+    "cancelado"
+}
 
 
 # ── OrderItem ─────────────────────────────────────────────────────────────────
@@ -30,6 +43,7 @@ class OrderItemRequest(BaseModel):
     quantity:       int             = 1
     variant_id:     Optional[UUID]  = None
     menu_slot_id:   Optional[UUID]  = None
+    menu_entry_id: Optional[UUID] = None
     parent_item_id: Optional[UUID]  = None
     notes:          Optional[str]   = None
     adicionales:    Optional[list[OrderItemAdicionalRequest]] = None
@@ -47,24 +61,42 @@ class OrderItemRequest(BaseModel):
         if v <= 0:
             raise ValueError("La cantidad debe ser mayor a 0")
         return v
+    
+    # @field_validator("menu_entry_id")
+    # @classmethod
+    # def validate_menu_entry_id(cls, v, info):
+    #     if info.data.get("sale_type") == "entrada" and v is None:
+    #         raise ValueError(
+    #             "Debe seleccionar una entrada del menú"
+    #         )
+    #     return v
+    
 
 
 class OrderItemResponse(BaseModel):
-    id:             UUID
-    product_id:     UUID
-    product_name:   str
-    sale_type:      str
-    quantity:       int
-    unit_price:     Decimal
-    subtotal:       Decimal
-    is_free:        bool
-    is_auto:        bool
-    variant_id:     Optional[UUID]  = None
-    variant_name:   Optional[str]   = None
-    menu_slot_id:   Optional[UUID]  = None
-    parent_item_id: Optional[UUID]  = None
-    notes:          Optional[str]   = None
-    children:       list["OrderItemResponse"] = []
+    id: UUID
+    product_id: UUID
+    product_name: str
+
+    item_type: str
+
+    quantity: Decimal
+    unit_price: Decimal
+    subtotal: Decimal
+
+    is_free: bool = False
+
+    variant_id: Optional[UUID] = None
+    variant_name: Optional[str] = None
+
+    menu_slot_id: Optional[UUID] = None
+    menu_entry_id: Optional[UUID] = None
+
+    parent_item_id: Optional[UUID] = None
+
+    notes: Optional[str] = None
+
+    children: list["OrderItemResponse"] = Field(default_factory=list)
 
 
 # ── Order ─────────────────────────────────────────────────────────────────────
@@ -102,7 +134,7 @@ class OrderResponse(BaseModel):
     type:            Optional[str]  = None
     notes:           Optional[str]  = None
     disposables_qty: int            = 0
-    items:           list[OrderItemResponse] = []
+    items: list[OrderItemResponse] = Field(default_factory=list)
 
 
 # ── OrderGroup ────────────────────────────────────────────────────────────────
@@ -124,4 +156,4 @@ class OrderGroupResponse(BaseModel):
     notes_group:   Optional[str]   = None
     created_at:    Optional[datetime] = None
     closed_at:     Optional[datetime] = None
-    orders:        list[OrderResponse] = []
+    orders: list[OrderResponse] = Field(default_factory=list)

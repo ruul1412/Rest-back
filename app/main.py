@@ -10,8 +10,6 @@ from app.infrastructure.models import *
 # actualizados
 from app.interfaces.routes.auth_routes import router as auth_routes
 from app.interfaces.routes.user_routes import router as user_routes
-from app.interfaces.routes.permission_routes import router as permission_routes
-from app.interfaces.routes.catalog_routes import category_router, product_type_router, product_router
 from app.interfaces.routes.table_routes import router as table_routes
 from app.interfaces.routes.menu_routes import router as menu_routes
 from app.interfaces.routes.payment_routes import router as payment_routes
@@ -23,17 +21,27 @@ from app.interfaces.routes.role_page_routes import router as role_page_routes
 # antiguos
 from app.interfaces.routes.orden_routes import router as order_routes
 from app.interfaces.routes.report_routes import router as report_routes
+from app.interfaces.routes.category_routes import router as category_routes
+from app.interfaces.routes.product_type_routes import router as product_type_routes
+from app.interfaces.routes.product_routes import router as product_routes
+from app.interfaces.routes.product_variant_routes import router as product_variant_routes
+from app.interfaces.routes.product_role_routes import router as product_role_routes
+
 # from app.interfaces.routes.print_routes import router as print_routes
 
 from app.infrastructure.db.seed_roles import seed_roles
 from app.infrastructure.db.seed_super_admin import seed_super_admin
 from app.infrastructure.db.seed_pages import seed_pages
+from app.infrastructure.db.product_type_seed import seed_product_types
+from app.infrastructure.db.product_role_seed import seed_product_roles
 
 
 @asynccontextmanager
 async def lifespan(app):
     seed_roles()
     seed_super_admin()
+    seed_product_types()
+    seed_product_roles()
     # Deshabilitado: las categorías ahora requieren branch_id.
     seed_pages()
     yield
@@ -173,10 +181,12 @@ app.add_middleware(
 
 app.include_router(auth_routes)
 app.include_router(user_routes)
-app.include_router(permission_routes)
-app.include_router(category_router)
-app.include_router(product_type_router)
-app.include_router(product_router)
+app.include_router(product_role_routes)
+app.include_router(category_routes)
+app.include_router(product_routes)
+app.include_router(product_type_routes)
+app.include_router(product_variant_routes)
+
 app.include_router(table_routes)
 app.include_router(menu_routes)
 app.include_router(order_routes)
@@ -184,10 +194,9 @@ app.include_router(payment_routes)
 app.include_router(report_routes)
 app.include_router(company_routes)
 app.include_router(branch_routes)
+
 app.include_router(page_routes)
 app.include_router(role_page_routes)
-
-# app.include_router(print_routes)
 
 @app.get("/")
 def root():

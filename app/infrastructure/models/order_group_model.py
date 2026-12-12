@@ -14,12 +14,16 @@ class OrderGroupModel(Base, AuditableBase):
     user_id        = Column(UUID(as_uuid=True), ForeignKey("users.id"),   nullable=False)
     table_id       = Column(UUID(as_uuid=True), ForeignKey("tables.id"),  nullable=True)
     customer_name  = Column(String, nullable=True)
-    status         = Column(String(20), default=GroupStatus.abierto, nullable=False)
+    status         = Column(String(20), default=GroupStatus.ABIERTO, nullable=False)
     total          = Column(Numeric(12, 2), nullable=False, default=0)
     notes_group    = Column(String, nullable=True)
     closed_at      = Column(DateTime(timezone=True), nullable=True)  # se setea al cerrar/cancelar
 
-    branch_id = Column( UUID(as_uuid=True),ForeignKey("branches.id"), primary_key=True)
+    branch_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("branches.id"),
+        nullable=False
+    )
     branch = relationship("BranchModel", back_populates="branch_order_groups")
 
     # Relaciones

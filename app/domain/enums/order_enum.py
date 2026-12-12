@@ -1,18 +1,21 @@
 import enum
 
+
 class GroupStatus(str, enum.Enum):
-    abierto      = "abierto"
-    cerrado      = "cerrado"
-    cancelado      = "cancelado"
+    ABIERTO = "abierto"
+    CERRADO = "cerrado"
+    CANCELADO = "cancelado"
+
 
 class OrderStatus(str, enum.Enum):
-    pendiente      = "pendiente"
-    preparacion = "preparacion"
-    listo          = "listo"
-    entregado      = "entregado"
-    cancelado      = "cancelado"
-    
+    PENDIENTE = "pendiente"
+    PREPARACION = "preparacion"
+    LISTO = "listo"
+    ENTREGADO = "entregado"
+    CANCELADO = "cancelado"
+
+
 class OrderType(str, enum.Enum):
-    mesa     = "mesa"
-    llevar = "llevar"
-    delivery    = "delivery"
+    MESA = "mesa"
+    LLEVAR = "llevar"
+    DELIVERY = "delivery"
