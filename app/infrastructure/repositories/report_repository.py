@@ -14,7 +14,7 @@ from app.infrastructure.models.menu_day_model import MenuDayModel
 from app.infrastructure.models.menu_day_slot_model import MenuDaySlotModel
 from app.infrastructure.models.product_model import ProductModel
 from app.infrastructure.models.category_model import CategoryModel
-from app.infrastructure.models.product_varient_model import ProductVariantModel
+from app.infrastructure.models.product_variant_model import ProductVariantModel
 
 # Zona horaria del local — Perú no tiene horario de verano, offset fijo -05:00.
 # Mismo criterio que ya usa order_repository.py: convertir límites de día
