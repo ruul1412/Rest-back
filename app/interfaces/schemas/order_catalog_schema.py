@@ -2,7 +2,7 @@ from uuid import UUID
 from decimal import Decimal
 from typing import Optional
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict
 
 
 class OrderCatalogVariantResponse(BaseModel):
@@ -26,18 +26,19 @@ class OrderCatalogProductResponse(BaseModel):
     sale_price: Optional[Decimal] = None
     image_url: Optional[str] = None
 
+    # Configuración heredada de la categoría.
     category_id: UUID
     category_name: Optional[str] = None
-    allow_addons: bool = False
     role_code: Optional[str] = None
-    roles: list[dict] = Field(default_factory=list)
+    menu_role: Optional[str] = None
+    allow_addons: bool = False
 
+    # El tipo técnico se obtiene desde la categoría,
+    # no desde una relación directa del producto.
     type_id: UUID
     type_code: Optional[str] = None
     type_name: Optional[str] = None
 
-    variants: list[OrderCatalogVariantResponse] = Field(
-        default_factory=list
-    )
+    variants: list[OrderCatalogVariantResponse] = []
 
     model_config = ConfigDict(from_attributes=True)

@@ -2,9 +2,7 @@ from __future__ import annotations
 
 from sqlalchemy.orm import Session
 
-from app.infrastructure.repositories.product_role_assignment_repository import (
-    ProductRoleAssignmentRepository,
-)
+
 from app.infrastructure.repositories.order_repository import  OrderRepository
 from app.infrastructure.repositories.category_repository import  CategoryRepository
 from app.infrastructure.repositories.product_repository import  ProductRepository
@@ -39,7 +37,6 @@ class UnitOfWork:
         self.categories = CategoryRepository(db)
         self.products = ProductRepository(db)
         self.product_types = ProductTypeRepository(db)
-        self.product_role_assignments = ProductRoleAssignmentRepository(db)
         self.tables = TableRepository(db)
 
         self.menu_days = MenuDayRepository(db)
