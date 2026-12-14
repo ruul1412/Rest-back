@@ -73,20 +73,14 @@ def _build_comanda_items(order_items: list) -> list:
         return {
             "product_id": str(item.product_id),
             "product_name": item.product_name,
-
-            # Se conserva sale_type como clave para la impresora.
             "sale_type": item.item_type,
-
             "cantidad": item.quantity,
             "notas": item.notes or "",
-
             "variant_id": (
                 str(item.variant_id)
                 if item.variant_id else ""
             ),
-
             "variant_name": item.variant_name or "",
-
             "children": [
                 _to_dict(child)
                 for child in (item.children or [])
@@ -149,15 +143,6 @@ class GetOrderUseCase:
 # ── Crear pedido ──────────────────────────────────────────────────────────────
 
 class CreateOrderUseCase:
-    """
-    Crea una orden aplicando las reglas actuales:
-
-      - menu: precio del slot y descuento de stock.
-      - carta: precio del producto o variante.
-      - entrada: gratis hasta el límite de platos de menú pedidos.
-      - adicional: precio del producto y relación con su item padre.
-      - descartables: S/ 1.00 por unidad.
-    """
 
     def __init__(
         self,
@@ -217,17 +202,18 @@ class CreateOrderUseCase:
         order_total = Decimal("0")
 
         # --------------------------------------------------
-        # PROCESAR ITEMS
+        # CONTAR MENÚS DE LA SOLICITUD
         # --------------------------------------------------
 
-        # Contamos todos los menús enviados en esta solicitud.
-        # Así, el cálculo no depende del orden en que lleguen
-        # los productos en data.items.
         menu_count = sum(
             item.quantity
             for item in data.items
             if item.sale_type == "menu"
         )
+
+        # --------------------------------------------------
+        # PROCESAR ITEMS
+        # --------------------------------------------------
 
         for item_req in data.items:
 
@@ -269,12 +255,23 @@ class CreateOrderUseCase:
                         detail="No hay stock disponible para ese plato del menú",
                     )
 
-           
             # ----------------------------------------------
             # ENTRADA
             # ----------------------------------------------
 
             elif item_req.sale_type == "entrada":
+
+                is_product = self._order_repo.product_has_category_role(
+                    product_id=item_req.product_id,
+                    branch_id=branch_id,
+                    role_code="PRODUCT",
+                )
+
+                if not is_product:
+                    raise HTTPException(
+                        status_code=400,
+                        detail="La entrada debe pertenecer a una categoría de productos",
+                    )
 
                 unit_price = self._order_repo.get_product_price(
                     product_id=item_req.product_id,
@@ -287,8 +284,6 @@ class CreateOrderUseCase:
                         detail="Producto no encontrado o sin precio habitual",
                     )
 
-                # Entrada independiente:
-                # Se cobra siempre al precio habitual.
                 if not item_req.menu_entry_id:
 
                     item_parts.append((
@@ -299,8 +294,6 @@ class CreateOrderUseCase:
 
                 else:
 
-                    # Contamos las entradas gratuitas que ya fueron
-                    # registradas en esta orden.
                     entry_count = self._order_repo.count_entry_items_in_order(
                         order_id=order_id,
                         branch_id=branch_id,
@@ -340,6 +333,18 @@ class CreateOrderUseCase:
 
             elif item_req.sale_type == "carta":
 
+                is_product = self._order_repo.product_has_category_role(
+                    product_id=item_req.product_id,
+                    branch_id=branch_id,
+                    role_code="PRODUCT",
+                )
+
+                if not is_product:
+                    raise HTTPException(
+                        status_code=400,
+                        detail="El producto de carta debe pertenecer a una categoría de productos",
+                    )
+
                 if item_req.variant_id:
 
                     unit_price = self._order_repo.get_variant_price(
@@ -368,7 +373,7 @@ class CreateOrderUseCase:
                         )
 
             # ----------------------------------------------
-            # ADICIONAL
+            # ADICIONAL INDEPENDIENTE
             # ----------------------------------------------
 
             elif item_req.sale_type == "adicional":
@@ -379,7 +384,21 @@ class CreateOrderUseCase:
                         detail="Los adicionales requieren parent_item_id",
                     )
 
-                has_role = self._order_repo.product_has_role(
+                # El producto padre debe pertenecer al mismo
+                # pedido y su categoría debe permitir adicionales.
+                allows_addons = self._order_repo.parent_item_allows_addons(
+                    parent_item_id=item_req.parent_item_id,
+                    order_id=order_id,
+                    branch_id=branch_id,
+                )
+
+                if not allows_addons:
+                    raise HTTPException(
+                        status_code=400,
+                        detail="El producto principal no permite adicionales",
+                    )
+
+                has_role = self._order_repo.product_has_category_role(
                     product_id=item_req.product_id,
                     branch_id=branch_id,
                     role_code="ADD_ON",
@@ -403,7 +422,7 @@ class CreateOrderUseCase:
                     )
 
             # ----------------------------------------------
-            # PREPARAR LINEA NORMAL
+            # PREPARAR LÍNEA NORMAL
             # ----------------------------------------------
 
             if not item_parts:
@@ -449,8 +468,6 @@ class CreateOrderUseCase:
                         ),
                     )
 
-                # Conservamos una referencia al item para
-                # asociar sus adicionales anidados.
                 if parent_model is None:
                     parent_model = created_item
 
@@ -460,7 +477,18 @@ class CreateOrderUseCase:
 
             for ad in (item_req.adicionales or []):
 
-                has_role = self._order_repo.product_has_role(
+                allows_addons = self._order_repo.category_allows_addons(
+                    product_id=item_req.product_id,
+                    branch_id=branch_id,
+                )
+
+                if not allows_addons:
+                    raise HTTPException(
+                        status_code=400,
+                        detail="La categoría del producto no permite adicionales",
+                    )
+
+                has_role = self._order_repo.product_has_category_role(
                     product_id=ad.product_id,
                     branch_id=branch_id,
                     role_code="ADD_ON",
@@ -510,6 +538,7 @@ class CreateOrderUseCase:
                         status_code=400,
                         detail="No se pudo agregar el adicional al pedido",
                     )
+
         # --------------------------------------------------
         # DESCARTABLES
         # --------------------------------------------------

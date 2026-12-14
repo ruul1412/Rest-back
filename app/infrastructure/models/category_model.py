@@ -1,4 +1,6 @@
 
+import uuid
+
 from sqlalchemy import (
     Column,
     String,
@@ -6,13 +8,12 @@ from sqlalchemy import (
     ForeignKey,
     UniqueConstraint
 )
+
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import relationship
 
 from app.core.database import Base
 from app.infrastructure.db.mixins.auditable import AuditableBase
-
-import uuid
 
 
 class CategoryModel(Base, AuditableBase):
@@ -29,6 +30,30 @@ class CategoryModel(Base, AuditableBase):
         nullable=False
     )
 
+    # Configuración técnica
+    type_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("product_types.id"),
+        nullable=False
+    )
+
+    # Función del producto en el catálogo
+    role_code = Column(
+        String(30),
+        nullable=False,
+        default="PRODUCT",
+        server_default="PRODUCT"
+    )
+
+    # Función dentro del menú diario
+    menu_role = Column(
+        String(30),
+        nullable=False,
+        default="NONE",
+        server_default="NONE"
+    )
+
+    # Permite recibir adicionales
     allow_addons = Column(
         Boolean,
         nullable=False,
@@ -53,6 +78,11 @@ class CategoryModel(Base, AuditableBase):
     branch = relationship(
         "BranchModel",
         back_populates="branch_categories"
+    )
+
+    product_type = relationship(
+        "ProductTypeModel",
+        back_populates="categories"
     )
 
     products = relationship(

@@ -1,7 +1,14 @@
 
 import uuid
 
-from sqlalchemy import Column, ForeignKey, Numeric
+from sqlalchemy import (
+    Column,
+    ForeignKey,
+    Numeric,
+    CheckConstraint,
+    UniqueConstraint
+)
+
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import relationship
 
@@ -45,4 +52,20 @@ class ProductComponentModel(Base, AuditableBase):
         "ProductModel",
         foreign_keys=[component_product_id],
         back_populates="used_in_composites"
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "quantity > 0",
+            name="ck_product_component_quantity_positive"
+        ),
+        CheckConstraint(
+            "parent_product_id <> component_product_id",
+            name="ck_product_component_not_self"
+        ),
+        UniqueConstraint(
+            "parent_product_id",
+            "component_product_id",
+            name="uq_product_component_pair"
+        ),
     )

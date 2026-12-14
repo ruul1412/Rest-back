@@ -55,7 +55,10 @@ class AddSlotUseCase:
         branch_id: UUID,
     ) -> SlotResponse:
 
-        menu = self._menu_day_repo.get_by_id(menu_day_id, branch_id)
+        menu = self._menu_day_repo.get_by_id(
+            menu_day_id,
+            branch_id,
+        )
 
         if not menu:
             raise HTTPException(
@@ -68,16 +71,30 @@ class AddSlotUseCase:
             branch_id,
         )
 
-        if not product or not product.is_active or not product.is_available:
+        if (
+            not product
+            or not product.is_active
+            or not product.is_available
+        ):
             raise HTTPException(
                 status_code=404,
                 detail="Producto no encontrado o inactivo",
             )
 
-        if not any(role.code == "MENU_MAIN" for role in product.roles):
+        category = product.category
+
+        if (
+            not category
+            or not category.is_active
+            or category.role_code != "PRODUCT"
+            or category.menu_role != "MAIN"
+        ):
             raise HTTPException(
                 status_code=400,
-                detail="El producto debe tener el rol 'MENU_MAIN'",
+                detail=(
+                    "El producto debe pertenecer a una categoría "
+                    "activa configurada como plato principal del menú"
+                ),
             )
 
         if self._slot_repo.product_exists(
@@ -106,12 +123,11 @@ class UpdateSlotUseCase:
     def __init__(self, repo: MenuSlotRepository):
         self._repo = repo
 
-    
-def execute(
-    self,
-    slot_id: UUID,
-    data: SlotUpdateRequest,
-    branch_id: UUID,
+    def execute(
+        self,
+        slot_id: UUID,
+        data: SlotUpdateRequest,
+        branch_id: UUID,
     ) -> SlotResponse:
 
         try:
@@ -133,7 +149,6 @@ def execute(
             )
 
         return _slot_resp(entity)
-
 
 
 class DeleteSlotUseCase:

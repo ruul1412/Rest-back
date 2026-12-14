@@ -4,52 +4,59 @@ from uuid import UUID
 
 from sqlalchemy.orm import (
     Session,
-    joinedload,
-    selectinload
+    joinedload
 )
-from app.infrastructure.models.product_role_model import ProductRoleModel
+
 from app.infrastructure.models.product_model import ProductModel
 from app.infrastructure.models.category_model import CategoryModel
 from app.infrastructure.models.product_type_model import ProductTypeModel
-from app.infrastructure.models.product_role_assignment_model import (
-    ProductRoleAssignmentModel
-)
 
 from app.domain.product.product_entity import ProductEntity
-from app.domain.productRole.product_role_entity import ProductRoleEntity
+from app.domain.category.category_entity import CategoryEntity
+from app.domain.productType.product_type_entity import ProductTypeEntity
 
 
 def _to_entity(m: ProductModel) -> ProductEntity:
 
-    roles = [
-        ProductRoleEntity(
-            id=assignment.role.id,
-            code=assignment.role.code,
-            name=assignment.role.name,
-            description=assignment.role.description
+    # -----------------------------------------------
+    # Categoría y tipo técnico
+    # -----------------------------------------------
+
+    if not m.category or not m.category.product_type:
+        raise ValueError(
+            "El producto no tiene una categoría o tipo de producto válido"
         )
-        for assignment in m.role_assignments
-        if (
-            not assignment.is_deleted
-            and assignment.role is not None
-            and not assignment.role.is_deleted
-        )
-    ]
+
+    product_type = ProductTypeEntity(
+        id=m.category.product_type.id,
+        name=m.category.product_type.name,
+        code=m.category.product_type.code,
+        description=m.category.product_type.description
+    )
+
+    category = CategoryEntity(
+        id=m.category.id,
+        name=m.category.name,
+        product_type=product_type,
+        role_code=m.category.role_code,
+        menu_role=m.category.menu_role,
+        allow_addons=m.category.allow_addons,
+        is_active=m.category.is_active
+    )
+
+    # -----------------------------------------------
+    # Producto
+    # -----------------------------------------------
 
     return ProductEntity(
         id=m.id,
         name=m.name,
         sale_price=m.sale_price,
-        is_available=m.is_available,
-        is_active=m.is_active,
-        category_id=m.category_id,
-        category_name=m.category.name if m.category else None,
-        type_id=m.type_id,
-        type_code=m.product_type.code if m.product_type else None,
-        type_name=m.product_type.name if m.product_type else None,
         cost_price=m.cost_price,
         image_url=m.image_url,
-        roles=roles
+        is_available=m.is_available,
+        is_active=m.is_active,
+        category=category
     )
 
 
@@ -58,15 +65,21 @@ class ProductRepository:
     def __init__(self, db: Session):
         self._db = db
 
+    # -----------------------------------------------
+    # Cargar relaciones
+    # -----------------------------------------------
+
     def _with_relations(self, query):
+
         return query.options(
-            joinedload(ProductModel.category),
-            joinedload(ProductModel.product_type),
-            selectinload(ProductModel.role_assignments)
-            .joinedload(ProductRoleAssignmentModel.role)
+            joinedload(ProductModel.category)
+            .joinedload(CategoryModel.product_type)
         )
 
-    
+    # -----------------------------------------------
+    # Contar productos
+    # -----------------------------------------------
+
     def count(
         self,
         branch_id: UUID,
@@ -96,6 +109,10 @@ class ProductRepository:
             )
 
         return q.count()
+
+    # -----------------------------------------------
+    # Obtener todos los productos
+    # -----------------------------------------------
 
     def get_all(
         self,
@@ -128,7 +145,6 @@ class ProductRepository:
             )
 
         q = self._with_relations(q)
-
         q = q.order_by(ProductModel.name)
 
         if skip:
@@ -137,47 +153,14 @@ class ProductRepository:
         if limit is not None:
             q = q.limit(limit)
 
-        return [_to_entity(m) for m in q.all()]
+        return [
+            _to_entity(m)
+            for m in q.all()
+        ]
 
-    def get_by_role(
-        self,
-        branch_id: UUID,
-        role_code: str
-    ) -> list[ProductEntity]:
-
-        q = (
-            self._db.query(ProductModel)
-            .join(
-                ProductRoleAssignmentModel,
-                ProductRoleAssignmentModel.product_id == ProductModel.id
-            )
-            .join(
-                ProductRoleAssignmentModel.role
-            )
-            .filter(
-                ProductModel.branch_id == branch_id,
-                ProductModel.is_deleted.is_(False),
-                ProductModel.is_active.is_(True),
-                ProductModel.is_available.is_(True),
-
-                ProductRoleAssignmentModel.is_deleted.is_(False),
-
-                ProductRoleAssignmentModel.role.has(
-                    ProductRoleModel.is_deleted.is_(False)
-                ),
-
-                ProductRoleAssignmentModel.role.has(
-                    ProductRoleModel.code == role_code.strip().upper()
-                )
-            )
-            .distinct()
-        )
-
-        q = self._with_relations(q)
-
-        q = q.order_by(ProductModel.name)
-
-        return [_to_entity(m) for m in q.all()]
+    # -----------------------------------------------
+    # Obtener producto por ID
+    # -----------------------------------------------
 
     def get_by_id(
         self,
@@ -197,6 +180,10 @@ class ProductRepository:
 
         return _to_entity(m) if m else None
 
+    # -----------------------------------------------
+    # Verificar nombre existente
+    # -----------------------------------------------
+
     def name_exists(
         self,
         name: str,
@@ -211,9 +198,15 @@ class ProductRepository:
         )
 
         if exclude_id is not None:
-            q = q.filter(ProductModel.id != exclude_id)
+            q = q.filter(
+                ProductModel.id != exclude_id
+            )
 
         return q.first() is not None
+
+    # -----------------------------------------------
+    # Verificar categoría
+    # -----------------------------------------------
 
     def category_exists(
         self,
@@ -233,35 +226,56 @@ class ProductRepository:
             is not None
         )
 
-    def product_type_exists(self, type_id: UUID) -> bool:
+    # -----------------------------------------------
+    # Obtener tipo técnico mediante categoría
+    # -----------------------------------------------
+
+    def get_category_type_code(
+        self,
+        category_id: UUID,
+        branch_id: UUID
+    ) -> Optional[str]:
 
         return (
-            self._db.query(ProductTypeModel.id)
+            self._db.query(ProductTypeModel.code)
+            .join(
+                CategoryModel,
+                CategoryModel.type_id == ProductTypeModel.id
+            )
             .filter(
-                ProductTypeModel.id == type_id,
+                CategoryModel.id == category_id,
+                CategoryModel.branch_id == branch_id,
+                CategoryModel.is_deleted.is_(False),
+                CategoryModel.is_active.is_(True),
                 ProductTypeModel.is_deleted.is_(False)
             )
-            .first()
-            is not None
+            .scalar()
         )
+
+    # -----------------------------------------------
+    # Crear producto
+    # -----------------------------------------------
 
     def create(
         self,
         name: str,
-        type_id: UUID,
         category_id: UUID,
         branch_id: UUID,
-        sale_price: float | None = None,
-        cost_price: float | None = None,
+        sale_price=None,
+        cost_price=None,
         image_url: str | None = None
     ) -> ProductEntity:
+
+        if not self.category_exists(category_id, branch_id):
+            raise ValueError(
+                "La categoría no existe o no está activa en esta sucursal"
+            )
 
         m = ProductModel(
             name=name.strip(),
             sale_price=sale_price,
             cost_price=cost_price,
             image_url=image_url,
-            type_id=type_id,
             category_id=category_id,
             branch_id=branch_id,
             is_available=True,
@@ -270,9 +284,19 @@ class ProductRepository:
 
         self._db.add(m)
         self._db.flush()
-        self._db.refresh(m)
+
+        q = self._db.query(ProductModel).filter(
+            ProductModel.id == m.id,
+            ProductModel.branch_id == branch_id
+        )
+
+        m = self._with_relations(q).first()
 
         return _to_entity(m)
+
+    # -----------------------------------------------
+    # Actualizar producto
+    # -----------------------------------------------
 
     def update(
         self,
@@ -299,17 +323,43 @@ class ProductRepository:
             "sale_price",
             "cost_price",
             "image_url",
-            "type_id",
             "category_id",
             "is_available",
             "is_active"
         }
 
+        # Campos que permiten recibir None explícitamente.
         nullable_fields = {
             "sale_price",
             "cost_price",
             "image_url"
         }
+
+        # -------------------------------------------
+        # Validar cambio de categoría
+        # -------------------------------------------
+
+        category_changed = False
+
+        if "category_id" in fields:
+
+            category_id = fields["category_id"]
+
+            if category_id is None:
+                raise ValueError(
+                    "La categoría del producto es obligatoria"
+                )
+
+            if not self.category_exists(category_id, branch_id):
+                raise ValueError(
+                    "La categoría no existe o no está activa en esta sucursal"
+                )
+
+            category_changed = category_id != m.category_id
+
+        # -------------------------------------------
+        # Actualizar campos
+        # -------------------------------------------
 
         for key, value in fields.items():
 
@@ -317,9 +367,12 @@ class ProductRepository:
                 continue
 
             if value is None and key not in nullable_fields:
-                continue
+                raise ValueError(
+                    f"El campo '{key}' no admite valores nulos"
+                )
 
             if key == "name":
+
                 value = value.strip()
 
                 if not value:
@@ -331,15 +384,28 @@ class ProductRepository:
 
         self._db.flush()
 
-        # Recargar las relaciones para devolver la entidad completa.
+        # -------------------------------------------
+        # Recargar relación si cambió la categoría
+        # -------------------------------------------
+
+        if category_changed:
+            self._db.expire(m, ["category"])
+
         q = self._db.query(ProductModel).filter(
             ProductModel.id == product_id,
-            ProductModel.branch_id == branch_id
+            ProductModel.branch_id == branch_id,
+            ProductModel.is_deleted.is_(False)
         )
 
-        m = self._with_relations(q).first()
+        # Fuerza la actualización de los datos y relaciones
+        # existentes en la sesión de SQLAlchemy.
+        m = self._with_relations(q).populate_existing().first()
 
         return _to_entity(m) if m else None
+
+    # -----------------------------------------------
+    # Eliminar producto (borrado lógico)
+    # -----------------------------------------------
 
     def delete(
         self,
@@ -368,18 +434,9 @@ class ProductRepository:
 
         return True
 
-    def get_type_code(self, type_id: UUID) -> Optional[str]:
-
-        product_type = (
-            self._db.query(ProductTypeModel)
-            .filter(
-                ProductTypeModel.id == type_id,
-                ProductTypeModel.is_deleted.is_(False)
-            )
-            .first()
-        )
-
-        return product_type.code if product_type else None
+    # -----------------------------------------------
+    # Verificar existencia
+    # -----------------------------------------------
 
     def exists(
         self,
