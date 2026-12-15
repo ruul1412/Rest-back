@@ -63,7 +63,7 @@ def _menu_to_entity(m: MenuDayModel) -> MenuDayEntity:
         ],
     )
 
-
+# rl
 # ── MenuDayRepository ────────────────────────────────────
 
 class MenuDayRepository:

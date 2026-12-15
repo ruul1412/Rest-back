@@ -789,6 +789,41 @@ class OrderRepository:
 
         return result is not None
 
+
+        # --------------------------------------------------
+    # VALIDAR FUNCIÓN DEL PRODUCTO EN EL MENÚ
+    # --------------------------------------------------
+
+    def product_has_menu_role(
+        self,
+        product_id: UUID,
+        branch_id: UUID,
+        menu_role: str,
+    ) -> bool:
+
+        result = (
+            self._db.query(ProductModel.id)
+            .join(
+                CategoryModel,
+                CategoryModel.id == ProductModel.category_id,
+            )
+            .filter(
+                ProductModel.id == product_id,
+                ProductModel.branch_id == branch_id,
+                ProductModel.is_deleted.is_(False),
+                ProductModel.is_active.is_(True),
+                ProductModel.is_available.is_(True),
+                CategoryModel.branch_id == branch_id,
+                CategoryModel.is_deleted.is_(False),
+                CategoryModel.is_active.is_(True),
+                CategoryModel.role_code == "PRODUCT",
+                CategoryModel.menu_role == menu_role,
+            )
+            .first()
+        )
+
+        return result is not None
+    
     # --------------------------------------------------
     # VALIDAR SI EL PRODUCTO PADRE DE UN ITEM PERMITE ADICIONALES
     # --------------------------------------------------
