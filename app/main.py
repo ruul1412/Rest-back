@@ -101,6 +101,15 @@ def should_skip_standardization(request) -> bool:
     }:
         return True
 
+
+    if path in {
+        "/openapi.json",
+        "/docs",
+        "/redoc",
+        "/docs/oauth2-redirect"
+    }:
+        return True
+
     if path.startswith("/docs") or path.startswith("/redoc"):
         return True
 
