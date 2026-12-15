@@ -1,4 +1,5 @@
 from uuid import UUID
+from typing import Optional
 from decimal import Decimal
 
 from fastapi import HTTPException
@@ -47,15 +48,12 @@ class GetPaymentByGroupUseCase:
         self,
         group_id: UUID,
         branch_id: UUID,
-    ) -> PaymentResponse:
+    ) -> Optional[PaymentResponse]:
 
         entity = self._repo.get_by_group(group_id, branch_id)
 
         if not entity:
-            raise HTTPException(
-                status_code=404,
-                detail="Pago no encontrado",
-            )
+            return None
 
         return _resp(entity)
 

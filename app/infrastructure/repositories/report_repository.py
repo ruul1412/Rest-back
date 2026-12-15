@@ -2,7 +2,7 @@ from datetime import date, datetime, timedelta, time
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import func, extract
+from sqlalchemy import and_, func, extract
 from sqlalchemy.orm import Session
 
 from app.infrastructure.models.order_group_model import OrderGroupModel
@@ -14,6 +14,7 @@ from app.infrastructure.models.menu_day_model import MenuDayModel
 from app.infrastructure.models.menu_day_slot_model import MenuDaySlotModel
 from app.infrastructure.models.product_model import ProductModel
 from app.infrastructure.models.category_model import CategoryModel
+from app.infrastructure.models.product_variant_model import ProductVariantModel
 
 # Zona horaria del local — Perú no tiene horario de verano, offset fijo -05:00.
 # Mismo criterio que ya usa order_repository.py: convertir límites de día
@@ -87,7 +88,7 @@ class ReportRepository:
             .filter(
                 OrderModel.created_at >= start_utc,
                 OrderModel.created_at < end_utc,
-                OrderItemModel.sale_type == "menu",
+                OrderItemModel.item_type == "menu",
             )
             .scalar()
         )
@@ -130,7 +131,7 @@ class ReportRepository:
             self._db.query(
                 ProductModel.id.label("product_id"),
                 ProductModel.name.label("product_name"),
-                OrderItemModel.sale_type,
+                OrderItemModel.item_type.label("sale_type"),
                 func.sum(OrderItemModel.quantity).label("quantity"),
                 func.sum(OrderItemModel.quantity * OrderItemModel.unit_price).label("total"),
             )
@@ -141,7 +142,7 @@ class ReportRepository:
                 OrderModel.created_at < end_utc,
                 OrderItemModel.is_free == False,
             )
-            .group_by(ProductModel.id, ProductModel.name, OrderItemModel.sale_type)
+            .group_by(ProductModel.id, ProductModel.name, OrderItemModel.item_type)
             .order_by(func.sum(OrderItemModel.quantity).desc())
             .limit(limit)
             .all()
@@ -221,6 +222,7 @@ class ReportRepository:
                 PaymentModel.pagado_at >= start_utc,
                 PaymentModel.pagado_at < end_utc,
                 PaymentModel.status == "pagado",
+                PaymentModel.is_deleted == False,
             )
             .scalar()
         )
@@ -231,6 +233,7 @@ class ReportRepository:
                 PaymentModel.pagado_at >= start_utc,
                 PaymentModel.pagado_at < end_utc,
                 PaymentModel.status == "pagado",
+                PaymentModel.is_deleted == False,
             )
             .scalar()
         )
@@ -246,10 +249,125 @@ class ReportRepository:
                 PaymentModel.pagado_at >= start_utc,
                 PaymentModel.pagado_at < end_utc,
                 PaymentModel.status == "pagado",
+                PaymentModel.is_deleted == False,
+                PaymentSplitModel.is_deleted == False,
             )
             .group_by(PaymentSplitModel.method)
+            .order_by(PaymentSplitModel.method.asc())
             .all()
         )
+
+        payment_rows = (
+            self._db.query(
+                PaymentModel.id.label("payment_id"),
+                PaymentModel.group_id,
+                PaymentModel.amount,
+                PaymentModel.pagado_at,
+                OrderGroupModel.customer_name,
+                OrderGroupModel.table_id,
+            )
+            .join(OrderGroupModel, OrderGroupModel.id == PaymentModel.group_id)
+            .filter(
+                PaymentModel.pagado_at >= start_utc,
+                PaymentModel.pagado_at < end_utc,
+                PaymentModel.status == "pagado",
+                PaymentModel.is_deleted == False,
+                OrderGroupModel.is_deleted == False,
+            )
+            .order_by(PaymentModel.pagado_at.desc())
+            .all()
+        )
+
+        detail_rows = (
+            self._db.query(
+                PaymentModel.id.label("payment_id"),
+                OrderModel.id.label("order_id"),
+                OrderModel.type,
+                OrderModel.notes,
+                OrderModel.total.label("order_total"),
+                OrderItemModel.id.label("item_id"),
+                OrderItemModel.product_id,
+                ProductModel.name.label("product_name"),
+                ProductVariantModel.name.label("variant_name"),
+                OrderItemModel.item_type.label("sale_type"),
+                OrderItemModel.quantity,
+                OrderItemModel.unit_price,
+                OrderItemModel.subtotal,
+            )
+            .select_from(PaymentModel)
+            .join(OrderGroupModel, OrderGroupModel.id == PaymentModel.group_id)
+            .join(OrderModel, OrderModel.group_id == OrderGroupModel.id)
+            .outerjoin(
+                OrderItemModel,
+                and_(
+                    OrderItemModel.order_id == OrderModel.id,
+                    OrderItemModel.is_deleted == False,
+                ),
+            )
+            .outerjoin(ProductModel, ProductModel.id == OrderItemModel.product_id)
+            .outerjoin(
+                ProductVariantModel,
+                ProductVariantModel.id == OrderItemModel.variant_id,
+            )
+            .filter(
+                PaymentModel.pagado_at >= start_utc,
+                PaymentModel.pagado_at < end_utc,
+                PaymentModel.status == "pagado",
+                PaymentModel.is_deleted == False,
+                OrderGroupModel.is_deleted == False,
+                OrderModel.is_deleted == False,
+                OrderModel.status != "cancelado",
+            )
+            .order_by(
+                PaymentModel.pagado_at.desc(),
+                OrderModel.created_at.desc(),
+                OrderItemModel.created_at.desc(),
+            )
+            .all()
+        )
+
+        payments_by_id: dict[object, dict] = {}
+        for row in payment_rows:
+            payments_by_id[row.payment_id] = {
+                "payment_id": row.payment_id,
+                "group_id": row.group_id,
+                "amount": Decimal(str(row.amount)),
+                "pagado_at": row.pagado_at,
+                "customer_name": row.customer_name,
+                "table_id": row.table_id,
+                "orders": [],
+            }
+
+        orders_by_payment: dict[object, dict[object, dict]] = {}
+        for row in detail_rows:
+            payment = payments_by_id.get(row.payment_id)
+            if payment is None:
+                continue
+
+            orders = orders_by_payment.setdefault(row.payment_id, {})
+            order = orders.get(row.order_id)
+            if order is None:
+                order = {
+                    "order_id": row.order_id,
+                    "type": row.type,
+                    "notes": row.notes,
+                    "total": Decimal(str(row.order_total)),
+                    "items": [],
+                }
+                orders[row.order_id] = order
+                payment["orders"].append(order)
+
+            if row.item_id is not None:
+                order["items"].append({
+                    "item_id": row.item_id,
+                    "product_id": row.product_id,
+                    "product_name": row.product_name,
+                    "variant_name": row.variant_name,
+                    "sale_type": row.sale_type,
+                    "quantity": float(row.quantity),
+                    "unit_price": Decimal(str(row.unit_price)),
+                    "subtotal": Decimal(str(row.subtotal)),
+                })
 
         return {
             "date_from":     date_from,
@@ -260,6 +378,7 @@ class ReportRepository:
                 {"method": m.method, "total": Decimal(str(m.total)), "count": m.count}
                 for m in methods
             ],
+            "payments": list(payments_by_id.values()),
         }
 
     # ── Dashboard: KPIs con comparativo vs periodo anterior ────────────────────
