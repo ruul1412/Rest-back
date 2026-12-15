@@ -67,6 +67,8 @@ def get_route_success_message(request):
 
 def should_skip_standardization(request) -> bool:
     path = request.url.path
+    if request.method == "GET" and path.startswith("/payments/groups/"):
+        return True
     if path in {"/openapi.json", "/docs", "/redoc", "/docs/oauth2-redirect"}:
         return True
     if path.startswith("/docs") or path.startswith("/redoc"):

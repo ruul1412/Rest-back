@@ -296,9 +296,9 @@ class OrderRepository:
                     OrderGroupModel.is_deleted == False,
                 )
             ),
-            OrderModel.status != OrderStatus.cancelado,
+            OrderModel.status != OrderStatus.CANCELADO.value,
         ).update(
-            {"status": OrderStatus.entregado},
+            {"status": OrderStatus.ENTREGADO.value},
             synchronize_session=False,
         )
 

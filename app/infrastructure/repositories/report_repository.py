@@ -2,7 +2,7 @@ from datetime import date, datetime, timedelta, time
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import func, extract
+from sqlalchemy import and_, func, extract
 from sqlalchemy.orm import Session
 
 from app.infrastructure.models.order_group_model import OrderGroupModel
@@ -88,7 +88,7 @@ class ReportRepository:
             .filter(
                 OrderModel.created_at >= start_utc,
                 OrderModel.created_at < end_utc,
-                OrderItemModel.sale_type == "menu",
+                OrderItemModel.item_type == "menu",
             )
             .scalar()
         )
@@ -131,7 +131,7 @@ class ReportRepository:
             self._db.query(
                 ProductModel.id.label("product_id"),
                 ProductModel.name.label("product_name"),
-                OrderItemModel.sale_type,
+                OrderItemModel.item_type.label("sale_type"),
                 func.sum(OrderItemModel.quantity).label("quantity"),
                 func.sum(OrderItemModel.quantity * OrderItemModel.unit_price).label("total"),
             )
@@ -142,7 +142,7 @@ class ReportRepository:
                 OrderModel.created_at < end_utc,
                 OrderItemModel.is_free == False,
             )
-            .group_by(ProductModel.id, ProductModel.name, OrderItemModel.sale_type)
+            .group_by(ProductModel.id, ProductModel.name, OrderItemModel.item_type)
             .order_by(func.sum(OrderItemModel.quantity).desc())
             .limit(limit)
             .all()
@@ -222,6 +222,7 @@ class ReportRepository:
                 PaymentModel.pagado_at >= start_utc,
                 PaymentModel.pagado_at < end_utc,
                 PaymentModel.status == "pagado",
+                PaymentModel.is_deleted == False,
             )
             .scalar()
         )
@@ -232,6 +233,7 @@ class ReportRepository:
                 PaymentModel.pagado_at >= start_utc,
                 PaymentModel.pagado_at < end_utc,
                 PaymentModel.status == "pagado",
+                PaymentModel.is_deleted == False,
             )
             .scalar()
         )
@@ -247,8 +249,11 @@ class ReportRepository:
                 PaymentModel.pagado_at >= start_utc,
                 PaymentModel.pagado_at < end_utc,
                 PaymentModel.status == "pagado",
+                PaymentModel.is_deleted == False,
+                PaymentSplitModel.is_deleted == False,
             )
             .group_by(PaymentSplitModel.method)
+            .order_by(PaymentSplitModel.method.asc())
             .all()
         )
 
@@ -266,8 +271,10 @@ class ReportRepository:
                 PaymentModel.pagado_at >= start_utc,
                 PaymentModel.pagado_at < end_utc,
                 PaymentModel.status == "pagado",
+                PaymentModel.is_deleted == False,
+                OrderGroupModel.is_deleted == False,
             )
-            .order_by(PaymentModel.pagado_at.asc())
+            .order_by(PaymentModel.pagado_at.desc())
             .all()
         )
 
@@ -282,7 +289,7 @@ class ReportRepository:
                 OrderItemModel.product_id,
                 ProductModel.name.label("product_name"),
                 ProductVariantModel.name.label("variant_name"),
-                OrderItemModel.sale_type,
+                OrderItemModel.item_type.label("sale_type"),
                 OrderItemModel.quantity,
                 OrderItemModel.unit_price,
                 OrderItemModel.subtotal,
@@ -290,7 +297,13 @@ class ReportRepository:
             .select_from(PaymentModel)
             .join(OrderGroupModel, OrderGroupModel.id == PaymentModel.group_id)
             .join(OrderModel, OrderModel.group_id == OrderGroupModel.id)
-            .outerjoin(OrderItemModel, OrderItemModel.order_id == OrderModel.id)
+            .outerjoin(
+                OrderItemModel,
+                and_(
+                    OrderItemModel.order_id == OrderModel.id,
+                    OrderItemModel.is_deleted == False,
+                ),
+            )
             .outerjoin(ProductModel, ProductModel.id == OrderItemModel.product_id)
             .outerjoin(
                 ProductVariantModel,
@@ -300,11 +313,15 @@ class ReportRepository:
                 PaymentModel.pagado_at >= start_utc,
                 PaymentModel.pagado_at < end_utc,
                 PaymentModel.status == "pagado",
+                PaymentModel.is_deleted == False,
+                OrderGroupModel.is_deleted == False,
+                OrderModel.is_deleted == False,
+                OrderModel.status != "cancelado",
             )
             .order_by(
-                PaymentModel.pagado_at.asc(),
-                OrderModel.created_at.asc(),
-                OrderItemModel.created_at.asc(),
+                PaymentModel.pagado_at.desc(),
+                OrderModel.created_at.desc(),
+                OrderItemModel.created_at.desc(),
             )
             .all()
         )
@@ -347,7 +364,7 @@ class ReportRepository:
                     "product_name": row.product_name,
                     "variant_name": row.variant_name,
                     "sale_type": row.sale_type,
-                    "quantity": int(row.quantity),
+                    "quantity": float(row.quantity),
                     "unit_price": Decimal(str(row.unit_price)),
                     "subtotal": Decimal(str(row.subtotal)),
                 })

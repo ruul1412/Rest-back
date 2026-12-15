@@ -59,7 +59,7 @@ class PaymentReportItem(BaseModel):
     product_name:  str
     variant_name:  Optional[str] = None
     sale_type:     str
-    quantity:      int
+    quantity:      float
     unit_price:    Decimal
     subtotal:      Decimal
 

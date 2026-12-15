@@ -1,6 +1,7 @@
+from typing import Optional
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -46,20 +47,28 @@ _admin_cajero = Depends(require_roles(["admin", "cajero"]))
 @route_message("Pago obtenido correctamente")
 @router.get(
     "/groups/{group_id}",
-    response_model=PaymentResponse,
+    response_model=Optional[PaymentResponse],
     dependencies=[_admin_cajero],
 )
 def get_payment(
-    group_id: UUID,
+    group_id: str,
     context: dict = Depends(get_current_auth_context),
     db: Session = Depends(get_db),
 ):
+    try:
+        parsed_group_id = UUID(group_id)
+    except (ValueError, TypeError):
+        raise HTTPException(
+            status_code=400,
+            detail="group_id inválido",
+        )
+
     branch_id = UUID(str(context["payload"]["branch_id"]))
 
     return GetPaymentByGroupUseCase(
         PaymentRepository(db)
     ).execute(
-        group_id=group_id,
+        group_id=parsed_group_id,
         branch_id=branch_id,
     )
 
