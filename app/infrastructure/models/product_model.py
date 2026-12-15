@@ -1,7 +1,14 @@
 
 import uuid
 
-from sqlalchemy import Column, String, Boolean, Numeric, ForeignKey
+from sqlalchemy import (
+    Column,
+    String,
+    Boolean,
+    Numeric,
+    ForeignKey
+)
+
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import relationship
 
@@ -12,23 +19,32 @@ from app.infrastructure.db.mixins.auditable import AuditableBase
 class ProductModel(Base, AuditableBase):
     __tablename__ = "products"
 
-    # Identificación
     id = Column(
         UUID(as_uuid=True),
         primary_key=True,
         default=uuid.uuid4
     )
 
-    name = Column(String, nullable=False)
+    name = Column(
+        String,
+        nullable=False
+    )
 
-    # Precios
-    cost_price = Column(Numeric(12, 2), nullable=True)
-    sale_price = Column(Numeric(12, 2), nullable=True)
+    cost_price = Column(
+        Numeric(12, 2),
+        nullable=True
+    )
 
-    # Información adicional
-    image_url = Column(String, nullable=True)
+    sale_price = Column(
+        Numeric(12, 2),
+        nullable=True
+    )
 
-    # Estados
+    image_url = Column(
+        String,
+        nullable=True
+    )
+
     is_available = Column(
         Boolean,
         nullable=False,
@@ -43,13 +59,6 @@ class ProductModel(Base, AuditableBase):
         server_default="true"
     )
 
-    # Claves foráneas
-    type_id = Column(
-        UUID(as_uuid=True),
-        ForeignKey("product_types.id"),
-        nullable=False
-    )
-
     category_id = Column(
         UUID(as_uuid=True),
         ForeignKey("categories.id"),
@@ -62,11 +71,9 @@ class ProductModel(Base, AuditableBase):
         nullable=False
     )
 
-    # Relaciones principales
-    product_type = relationship(
-        "ProductTypeModel",
-        back_populates="products"
-    )
+    # --------------------------------------------------
+    # RELACIONES
+    # --------------------------------------------------
 
     category = relationship(
         "CategoryModel",
@@ -78,7 +85,6 @@ class ProductModel(Base, AuditableBase):
         back_populates="branch_products"
     )
 
-    # Relaciones comerciales
     order_items = relationship(
         "OrderItemModel",
         back_populates="product"
@@ -90,7 +96,6 @@ class ProductModel(Base, AuditableBase):
         order_by="ProductVariantModel.orden_num"
     )
 
-    # Relaciones con menú diario
     menu_slots = relationship(
         "MenuDaySlotModel",
         back_populates="product"
@@ -101,13 +106,6 @@ class ProductModel(Base, AuditableBase):
         back_populates="product"
     )
 
-    # Funciones del producto
-    role_assignments = relationship(
-        "ProductRoleAssignmentModel",
-        back_populates="product"
-    )
-
-    # Composición de productos
     components = relationship(
         "ProductComponentModel",
         foreign_keys="ProductComponentModel.parent_product_id",

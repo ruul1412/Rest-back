@@ -1,7 +1,6 @@
-# app/infrastructure/models/__init__.py
 
 from app.infrastructure.models.role_model import RoleModel
-from app.infrastructure.models.user_model import UserModel         
+from app.infrastructure.models.user_model import UserModel
 from app.infrastructure.models.table_model import TableModel
 from app.infrastructure.models.category_model import CategoryModel
 from app.infrastructure.models.product_model import ProductModel
@@ -25,6 +24,3 @@ from app.infrastructure.models.page_model import PageModel
 from app.infrastructure.models.role_page_model import RolePageModel
 from app.infrastructure.models.user_role_model import UserRoleModel
 from app.infrastructure.models.product_component_model import ProductComponentModel
-from app.infrastructure.models.product_role_assignment_model import ProductRoleAssignmentModel
-from app.infrastructure.models.product_role_model import ProductRoleModel
-

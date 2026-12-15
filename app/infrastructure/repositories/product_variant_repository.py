@@ -1,10 +1,12 @@
 
 from typing import Optional
 from uuid import UUID
+
 from sqlalchemy.orm import Session
 
 from app.infrastructure.models.product_variant_model import ProductVariantModel
 from app.infrastructure.models.product_model import ProductModel
+from app.infrastructure.models.category_model import CategoryModel
 from app.infrastructure.models.product_type_model import ProductTypeModel
 
 from app.domain.productVariant.variant_entity import ProductVariantEntity
@@ -15,11 +17,13 @@ class ProductVariantRepository:
     def __init__(self, db: Session):
         self._db = db
 
-    # --------------------------------------------------
-    # CONVERSION MODEL -> ENTITY
-    # --------------------------------------------------
+    # ── Conversión Model -> Entity ──────────────────────
 
-    def _to_entity(self, model: ProductVariantModel) -> ProductVariantEntity:
+    def _to_entity(
+        self,
+        model: ProductVariantModel
+    ) -> ProductVariantEntity:
+
         return ProductVariantEntity(
             id=model.id,
             product_id=model.product_id,
@@ -31,9 +35,7 @@ class ProductVariantRepository:
             has_stock=model.has_stock
         )
 
-    # --------------------------------------------------
-    # VALIDAR PRODUCTO Y TIPO
-    # --------------------------------------------------
+    # ── Obtener tipo mediante categoría ────────────────
 
     def get_product_type_code(
         self,
@@ -41,26 +43,28 @@ class ProductVariantRepository:
         branch_id: UUID
     ) -> Optional[str]:
 
-        result = (
+        return (
             self._db.query(ProductTypeModel.code)
             .join(
+                CategoryModel,
+                CategoryModel.type_id == ProductTypeModel.id
+            )
+            .join(
                 ProductModel,
-                ProductModel.type_id == ProductTypeModel.id
+                ProductModel.category_id == CategoryModel.id
             )
             .filter(
                 ProductModel.id == product_id,
                 ProductModel.branch_id == branch_id,
-                ProductModel.is_deleted == False,
-                ProductTypeModel.is_deleted == False
+                ProductModel.is_deleted.is_(False),
+                CategoryModel.is_deleted.is_(False),
+                CategoryModel.is_active.is_(True),
+                ProductTypeModel.is_deleted.is_(False)
             )
-            .first()
+            .scalar()
         )
 
-        return result[0] if result else None
-
-    # --------------------------------------------------
-    # LISTAR VARIANTES
-    # --------------------------------------------------
+    # ── Listar variantes ───────────────────────────────
 
     def get_all(
         self,
@@ -76,19 +80,20 @@ class ProductVariantRepository:
             )
             .filter(
                 ProductVariantModel.product_id == product_id,
-                ProductVariantModel.is_deleted == False,
+                ProductVariantModel.is_deleted.is_(False),
                 ProductModel.branch_id == branch_id,
-                ProductModel.is_deleted == False
+                ProductModel.is_deleted.is_(False)
             )
             .order_by(ProductVariantModel.orden_num)
             .all()
         )
 
-        return [self._to_entity(model) for model in models]
+        return [
+            self._to_entity(model)
+            for model in models
+        ]
 
-    # --------------------------------------------------
-    # OBTENER VARIANTE
-    # --------------------------------------------------
+    # ── Obtener variante ────────────────────────────────
 
     def get_by_id(
         self,
@@ -106,18 +111,16 @@ class ProductVariantRepository:
             .filter(
                 ProductVariantModel.id == variant_id,
                 ProductVariantModel.product_id == product_id,
-                ProductVariantModel.is_deleted == False,
+                ProductVariantModel.is_deleted.is_(False),
                 ProductModel.branch_id == branch_id,
-                ProductModel.is_deleted == False
+                ProductModel.is_deleted.is_(False)
             )
             .first()
         )
 
         return self._to_entity(model) if model else None
 
-    # --------------------------------------------------
-    # VALIDAR NOMBRE DUPLICADO
-    # --------------------------------------------------
+    # ── Verificar nombre duplicado ──────────────────────
 
     def name_exists(
         self,
@@ -126,20 +129,20 @@ class ProductVariantRepository:
         exclude_id: Optional[UUID] = None
     ) -> bool:
 
-        query = self._db.query(ProductVariantModel).filter(
+        query = self._db.query(ProductVariantModel.id).filter(
             ProductVariantModel.product_id == product_id,
             ProductVariantModel.name.ilike(name.strip()),
-            ProductVariantModel.is_deleted == False
+            ProductVariantModel.is_deleted.is_(False)
         )
 
-        if exclude_id:
-            query = query.filter(ProductVariantModel.id != exclude_id)
+        if exclude_id is not None:
+            query = query.filter(
+                ProductVariantModel.id != exclude_id
+            )
 
         return query.first() is not None
 
-    # --------------------------------------------------
-    # CREAR VARIANTE
-    # --------------------------------------------------
+    # ── Crear variante ──────────────────────────────────
 
     def create(
         self,
@@ -148,7 +151,7 @@ class ProductVariantRepository:
         price,
         orden_num: int = 1,
         stock=None,
-        has_stock=False
+        has_stock: bool = False
     ) -> ProductVariantEntity:
 
         model = ProductVariantModel(
@@ -167,9 +170,7 @@ class ProductVariantRepository:
 
         return self._to_entity(model)
 
-    # --------------------------------------------------
-    # ACTUALIZAR VARIANTE
-    # --------------------------------------------------
+    # ── Actualizar variante ─────────────────────────────
 
     def update(
         self,
@@ -183,7 +184,7 @@ class ProductVariantRepository:
             .filter(
                 ProductVariantModel.id == variant_id,
                 ProductVariantModel.product_id == product_id,
-                ProductVariantModel.is_deleted == False
+                ProductVariantModel.is_deleted.is_(False)
             )
             .first()
         )
@@ -201,6 +202,7 @@ class ProductVariantRepository:
         }
 
         for key, value in fields.items():
+
             if key not in allowed_fields:
                 continue
 
@@ -214,9 +216,7 @@ class ProductVariantRepository:
 
         return self._to_entity(model)
 
-    # --------------------------------------------------
-    # ELIMINAR LÓGICAMENTE
-    # --------------------------------------------------
+    # ── Eliminar lógicamente ────────────────────────────
 
     def delete(
         self,
@@ -229,7 +229,7 @@ class ProductVariantRepository:
             .filter(
                 ProductVariantModel.id == variant_id,
                 ProductVariantModel.product_id == product_id,
-                ProductVariantModel.is_deleted == False
+                ProductVariantModel.is_deleted.is_(False)
             )
             .first()
         )
@@ -244,9 +244,7 @@ class ProductVariantRepository:
 
         return True
 
-    # --------------------------------------------------
-    # REACTIVAR VARIANTE
-    # --------------------------------------------------
+    # ── Restaurar variante ──────────────────────────────
 
     def restore(
         self,
@@ -259,7 +257,7 @@ class ProductVariantRepository:
             .filter(
                 ProductVariantModel.id == variant_id,
                 ProductVariantModel.product_id == product_id,
-                ProductVariantModel.is_deleted == True
+                ProductVariantModel.is_deleted.is_(True)
             )
             .first()
         )
@@ -267,7 +265,6 @@ class ProductVariantRepository:
         if not model:
             return None
 
-        # Evitar que exista otra variante activa con el mismo nombre
         if self.name_exists(
             product_id=product_id,
             name=model.name
@@ -284,21 +281,13 @@ class ProductVariantRepository:
 
         return self._to_entity(model)
 
+    # ── Verificar si tiene variantes ────────────────────
+
     def has_any_by_product(
         self,
         product_id: UUID
     ) -> bool:
 
-        return (
-            self._db.query(ProductVariantModel.id)
-            .filter(
-                ProductVariantModel.product_id == product_id
-            )
-            .first()
-            is not None
-        )
-
-    def has_any_by_product(self, product_id: UUID) -> bool:
         return (
             self._db.query(ProductVariantModel.id)
             .filter(

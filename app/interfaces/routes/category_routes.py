@@ -23,6 +23,10 @@ from app.infrastructure.repositories.category_repository import (
     CategoryRepository,
 )
 
+from app.infrastructure.repositories.product_type_repository import (
+    ProductTypeRepository,
+)
+
 from app.application.catalog.categories.category_use_cases import (
     ListCategoriesUseCase,
     GetCategoryUseCase,
@@ -110,11 +114,19 @@ def create_category(
     db: Session = Depends(get_db),
 ):
     branch_id = get_branch_id(context)
-    repo = CategoryRepository(db)
 
-    result = CreateCategoryUseCase(repo).execute(
+    repo = CategoryRepository(db)
+    type_repo = ProductTypeRepository(db)
+
+    result = CreateCategoryUseCase(
+        repo,
+        type_repo
+    ).execute(
         branch_id=branch_id,
         name=data.name,
+        type_id=data.type_id,
+        role_code=data.role_code,
+        menu_role=data.menu_role,
         allow_addons=data.allow_addons,
     )
 
@@ -134,12 +146,20 @@ def update_category(
     db: Session = Depends(get_db),
 ):
     branch_id = get_branch_id(context)
-    repo = CategoryRepository(db)
 
-    result = UpdateCategoryUseCase(repo).execute(
+    repo = CategoryRepository(db)
+    type_repo = ProductTypeRepository(db)
+
+    result = UpdateCategoryUseCase(
+        repo,
+        type_repo
+    ).execute(
         category_id=category_id,
         branch_id=branch_id,
         name=data.name,
+        type_id=data.type_id,
+        role_code=data.role_code,
+        menu_role=data.menu_role,
         allow_addons=data.allow_addons,
     )
 

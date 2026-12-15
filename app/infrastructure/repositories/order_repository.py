@@ -20,10 +20,7 @@ from app.domain.order.order_entity import (
     OrderItemEntity,
 )
 from app.domain.enums.order_enum import OrderStatus
-from app.infrastructure.models.product_role_assignment_model import (
-    ProductRoleAssignmentModel,
-)
-from app.infrastructure.models.product_role_model import ProductRoleModel
+from app.infrastructure.models.category_model import CategoryModel
 
 # --------------------------------------------------
 # MAPPERS
@@ -759,7 +756,11 @@ class OrderRepository:
 
         return item
    
-    def product_has_role(
+    # --------------------------------------------------
+    # VALIDAR FUNCIÓN DEL PRODUCTO SEGÚN SU CATEGORÍA
+    # --------------------------------------------------
+
+    def product_has_category_role(
         self,
         product_id: UUID,
         branch_id: UUID,
@@ -767,14 +768,10 @@ class OrderRepository:
     ) -> bool:
 
         result = (
-            self._db.query(ProductRoleAssignmentModel.id)
+            self._db.query(ProductModel.id)
             .join(
-                ProductRoleModel,
-                ProductRoleModel.id == ProductRoleAssignmentModel.role_id
-            )
-            .join(
-                ProductModel,
-                ProductModel.id == ProductRoleAssignmentModel.product_id
+                CategoryModel,
+                CategoryModel.id == ProductModel.category_id,
             )
             .filter(
                 ProductModel.id == product_id,
@@ -782,11 +779,131 @@ class OrderRepository:
                 ProductModel.is_deleted.is_(False),
                 ProductModel.is_active.is_(True),
                 ProductModel.is_available.is_(True),
-                ProductRoleAssignmentModel.is_deleted.is_(False),
-                ProductRoleModel.is_deleted.is_(False),
-                ProductRoleModel.code == role_code,
+                CategoryModel.branch_id == branch_id,
+                CategoryModel.is_deleted.is_(False),
+                CategoryModel.is_active.is_(True),
+                CategoryModel.role_code == role_code,
             )
             .first()
         )
 
         return result is not None
+
+
+        # --------------------------------------------------
+    # VALIDAR FUNCIÓN DEL PRODUCTO EN EL MENÚ
+    # --------------------------------------------------
+
+    def product_has_menu_role(
+        self,
+        product_id: UUID,
+        branch_id: UUID,
+        menu_role: str,
+    ) -> bool:
+
+        result = (
+            self._db.query(ProductModel.id)
+            .join(
+                CategoryModel,
+                CategoryModel.id == ProductModel.category_id,
+            )
+            .filter(
+                ProductModel.id == product_id,
+                ProductModel.branch_id == branch_id,
+                ProductModel.is_deleted.is_(False),
+                ProductModel.is_active.is_(True),
+                ProductModel.is_available.is_(True),
+                CategoryModel.branch_id == branch_id,
+                CategoryModel.is_deleted.is_(False),
+                CategoryModel.is_active.is_(True),
+                CategoryModel.role_code == "PRODUCT",
+                CategoryModel.menu_role == menu_role,
+            )
+            .first()
+        )
+
+        return result is not None
+    
+    # --------------------------------------------------
+    # VALIDAR SI EL PRODUCTO PADRE DE UN ITEM PERMITE ADICIONALES
+    # --------------------------------------------------
+
+    def parent_item_allows_addons(
+        self,
+        parent_item_id: UUID,
+        order_id: UUID,
+        branch_id: UUID,
+    ) -> bool:
+
+        result = (
+            self._db.query(CategoryModel.allow_addons)
+            .select_from(OrderItemModel)
+            .join(
+                OrderModel,
+                OrderModel.id == OrderItemModel.order_id,
+            )
+            .join(
+                OrderGroupModel,
+                OrderGroupModel.id == OrderModel.group_id,
+            )
+            .join(
+                ProductModel,
+                ProductModel.id == OrderItemModel.product_id,
+            )
+            .join(
+                CategoryModel,
+                CategoryModel.id == ProductModel.category_id,
+            )
+            .filter(
+                OrderItemModel.id == parent_item_id,
+                OrderItemModel.order_id == order_id,
+                OrderItemModel.is_deleted.is_(False),
+                OrderItemModel.parent_item_id.is_(None),
+                OrderModel.is_deleted.is_(False),
+                OrderGroupModel.branch_id == branch_id,
+                OrderGroupModel.is_deleted.is_(False),
+                ProductModel.branch_id == branch_id,
+                ProductModel.is_deleted.is_(False),
+                ProductModel.is_active.is_(True),
+                ProductModel.is_available.is_(True),
+                CategoryModel.branch_id == branch_id,
+                CategoryModel.is_deleted.is_(False),
+                CategoryModel.is_active.is_(True),
+                CategoryModel.role_code == "PRODUCT",
+            )
+            .scalar()
+        )
+
+        return result is True
+
+    # --------------------------------------------------
+    # VALIDAR SI LA CATEGORÍA DEL PRODUCTO PERMITE ADICIONALES
+    # --------------------------------------------------
+
+    def category_allows_addons(
+        self,
+        product_id: UUID,
+        branch_id: UUID,
+    ) -> bool:
+
+        result = (
+            self._db.query(CategoryModel.allow_addons)
+            .join(
+                ProductModel,
+                ProductModel.category_id == CategoryModel.id,
+            )
+            .filter(
+                ProductModel.id == product_id,
+                ProductModel.branch_id == branch_id,
+                ProductModel.is_deleted.is_(False),
+                ProductModel.is_active.is_(True),
+                ProductModel.is_available.is_(True),
+                CategoryModel.branch_id == branch_id,
+                CategoryModel.is_deleted.is_(False),
+                CategoryModel.is_active.is_(True),
+                CategoryModel.role_code == "PRODUCT",
+            )
+            .scalar()
+        )
+
+        return result is True

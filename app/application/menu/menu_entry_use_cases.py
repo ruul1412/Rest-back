@@ -67,16 +67,30 @@ class AddEntryUseCase:
             branch_id,
         )
 
-        if not product or not product.is_active or not product.is_available:
+        if (
+            not product
+            or not product.is_active
+            or not product.is_available
+        ):
             raise HTTPException(
                 status_code=404,
                 detail="Producto no encontrado o inactivo",
             )
 
-        if not any(role.code == "MENU_ENTRY" for role in product.roles):
+        category = product.category
+
+        if (
+            not category
+            or not category.is_active
+            or category.role_code != "PRODUCT"
+            or category.menu_role != "ENTRY"
+        ):
             raise HTTPException(
                 status_code=400,
-                detail="El producto debe tener el rol 'MENU_ENTRY'",
+                detail=(
+                    "El producto debe pertenecer a una categoría "
+                    "activa configurada como entrada del menú"
+                ),
             )
 
         if self._entry_repo.product_exists(

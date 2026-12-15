@@ -1,17 +1,28 @@
-
 from typing import Optional
 from uuid import UUID
 
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
+
+from app.domain.category.category_entity import CategoryEntity
+from app.domain.productType.product_type_entity import ProductTypeEntity
 
 from app.infrastructure.models.category_model import CategoryModel
-from app.domain.category.category_entity import CategoryEntity
 
 
 def _to_entity(m: CategoryModel) -> CategoryEntity:
+    product_type = ProductTypeEntity(
+        id=m.product_type.id,
+        name=m.product_type.name,
+        code=m.product_type.code,
+        description=m.product_type.description
+    )
+
     return CategoryEntity(
         id=m.id,
         name=m.name,
+        product_type=product_type,
+        role_code=m.role_code,
+        menu_role=m.menu_role,
         allow_addons=m.allow_addons,
         is_active=m.is_active
     )
@@ -39,12 +50,15 @@ class CategoryRepository:
         limit: int | None = None
     ) -> list[CategoryEntity]:
 
-        q = self._db.query(CategoryModel).filter(
-            CategoryModel.branch_id == branch_id,
-            CategoryModel.is_deleted.is_(False)
+        q = (
+            self._db.query(CategoryModel)
+            .options(joinedload(CategoryModel.product_type))
+            .filter(
+                CategoryModel.branch_id == branch_id,
+                CategoryModel.is_deleted.is_(False)
+            )
+            .order_by(CategoryModel.name)
         )
-
-        q = q.order_by(CategoryModel.name)
 
         if skip:
             q = q.offset(skip)
@@ -62,6 +76,7 @@ class CategoryRepository:
 
         m = (
             self._db.query(CategoryModel)
+            .options(joinedload(CategoryModel.product_type))
             .filter(
                 CategoryModel.id == category_id,
                 CategoryModel.branch_id == branch_id,
@@ -94,12 +109,18 @@ class CategoryRepository:
         self,
         name: str,
         branch_id: UUID,
+        type_id: UUID,
+        role_code: str = "PRODUCT",
+        menu_role: str = "NONE",
         allow_addons: bool = True
     ) -> CategoryEntity:
 
         m = CategoryModel(
             name=name.strip(),
             branch_id=branch_id,
+            type_id=type_id,
+            role_code=role_code,
+            menu_role=menu_role,
             allow_addons=allow_addons,
             is_active=True
         )
@@ -119,6 +140,7 @@ class CategoryRepository:
 
         m = (
             self._db.query(CategoryModel)
+            .options(joinedload(CategoryModel.product_type))
             .filter(
                 CategoryModel.id == category_id,
                 CategoryModel.branch_id == branch_id,
@@ -132,6 +154,9 @@ class CategoryRepository:
 
         allowed_fields = {
             "name",
+            "type_id",
+            "role_code",
+            "menu_role",
             "allow_addons"
         }
 
@@ -147,6 +172,10 @@ class CategoryRepository:
 
         self._db.flush()
 
+        # Si cambió type_id, actualizar la relación antes de convertir.
+        if "type_id" in fields and fields["type_id"] is not None:
+            self._db.refresh(m, attribute_names=["product_type"])
+
         return _to_entity(m)
 
     def change_status(
@@ -158,6 +187,7 @@ class CategoryRepository:
 
         m = (
             self._db.query(CategoryModel)
+            .options(joinedload(CategoryModel.product_type))
             .filter(
                 CategoryModel.id == category_id,
                 CategoryModel.branch_id == branch_id,

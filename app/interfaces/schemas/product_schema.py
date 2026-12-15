@@ -5,7 +5,12 @@ from decimal import Decimal
 from typing import Optional
 
 
-class ProductRoleResponse(BaseModel):
+# --------------------------------------------------
+# Tipo de producto
+# --------------------------------------------------
+
+class ProductTypeResponse(BaseModel):
+
     id: UUID
     code: str
     name: str
@@ -14,10 +19,32 @@ class ProductRoleResponse(BaseModel):
     model_config = {"from_attributes": True}
 
 
+# --------------------------------------------------
+# Categoría del producto
+# --------------------------------------------------
+
+class ProductCategoryResponse(BaseModel):
+
+    id: UUID
+    name: str
+
+    product_type: ProductTypeResponse
+
+    role_code: str
+    menu_role: str
+    allow_addons: bool
+    is_active: bool
+
+    model_config = {"from_attributes": True}
+
+
+# --------------------------------------------------
+# Crear producto
+# --------------------------------------------------
+
 class ProductCreateRequest(BaseModel):
 
     name: str = Field(min_length=1)
-    type_id: UUID
     category_id: UUID
 
     sale_price: Optional[Decimal] = Field(
@@ -35,13 +62,20 @@ class ProductCreateRequest(BaseModel):
     @field_validator("name")
     @classmethod
     def validate_name(cls, v):
+
         v = v.strip()
 
         if not v:
-            raise ValueError("El nombre del producto es obligatorio")
+            raise ValueError(
+                "El nombre del producto es obligatorio"
+            )
 
         return v
 
+
+# --------------------------------------------------
+# Respuesta del producto
+# --------------------------------------------------
 
 class ProductResponse(BaseModel):
 
@@ -56,22 +90,18 @@ class ProductResponse(BaseModel):
     is_available: bool
     is_active: bool
 
-    category_id: UUID
-    category_name: Optional[str] = None
-
-    type_id: UUID
-    type_code: Optional[str] = None
-    type_name: Optional[str] = None
-
-    roles: list[ProductRoleResponse] = Field(default_factory=list)
+    category: ProductCategoryResponse
 
     model_config = {"from_attributes": True}
 
 
+# --------------------------------------------------
+# Actualizar producto
+# --------------------------------------------------
+
 class ProductUpdateRequest(BaseModel):
 
     name: Optional[str] = None
-    type_id: Optional[UUID] = None
     category_id: Optional[UUID] = None
 
     sale_price: Optional[Decimal] = Field(
@@ -92,10 +122,14 @@ class ProductUpdateRequest(BaseModel):
     @field_validator("name")
     @classmethod
     def validate_name(cls, v):
+
         if v is not None:
+
             v = v.strip()
 
             if not v:
-                raise ValueError("El nombre del producto es obligatorio")
+                raise ValueError(
+                    "El nombre del producto es obligatorio"
+                )
 
         return v

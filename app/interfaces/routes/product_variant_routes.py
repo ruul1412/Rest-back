@@ -19,6 +19,7 @@ from app.interfaces.schemas.variant_schema import (
     VariantUpdateRequest,
     VariantResponse
 )
+
 from app.interfaces.dependencies.auth_dependencies import (
     require_roles,
     get_current_auth_context,
@@ -35,14 +36,22 @@ _all_staff = Depends(
     ])
 )
 
+_admin = Depends(
+    require_roles(["admin"])
+)
+
 router = APIRouter(
     prefix="/products",
     tags=["Product Variants"]
 )
 
 
-def get_variant_use_cases(db: Session) -> VariantUseCases:
+def get_variant_use_cases(
+    db: Session = Depends(get_db)
+) -> VariantUseCases:
+
     repo = ProductVariantRepository(db)
+
     return VariantUseCases(repo)
 
 
@@ -57,13 +66,11 @@ def get_variant_use_cases(db: Session) -> VariantUseCases:
 )
 def list_variants(
     product_id: UUID,
-    db: Session = Depends(get_db),
+    use_case: VariantUseCases = Depends(get_variant_use_cases),
     context: dict = Depends(get_current_auth_context)
 ):
 
     branch_id = UUID(str(context["payload"]["branch_id"]))
-
-    use_case = get_variant_use_cases(db)
 
     return use_case.list(
         product_id=product_id,
@@ -83,13 +90,11 @@ def list_variants(
 def get_variant(
     product_id: UUID,
     variant_id: UUID,
-    db: Session = Depends(get_db),
+    use_case: VariantUseCases = Depends(get_variant_use_cases),
     context: dict = Depends(get_current_auth_context)
 ):
 
     branch_id = UUID(str(context["payload"]["branch_id"]))
-
-    use_case = get_variant_use_cases(db)
 
     return use_case.get(
         variant_id=variant_id,
@@ -106,20 +111,20 @@ def get_variant(
     "/{product_id}/variants",
     response_model=VariantResponse,
     status_code=status.HTTP_201_CREATED,
-    dependencies=[_all_staff]
+    dependencies=[_admin]
 )
 def create_variant(
     product_id: UUID,
     data: VariantCreateRequest,
     db: Session = Depends(get_db),
+    use_case: VariantUseCases = Depends(get_variant_use_cases),
     context: dict = Depends(get_current_auth_context)
 ):
 
     branch_id = UUID(str(context["payload"]["branch_id"]))
 
-    use_case = get_variant_use_cases(db)
-
     try:
+
         result = use_case.create(
             product_id=product_id,
             branch_id=branch_id,
@@ -131,6 +136,7 @@ def create_variant(
         )
 
         db.commit()
+
         return result
 
     except Exception:
@@ -145,21 +151,21 @@ def create_variant(
 @router.put(
     "/{product_id}/variants/{variant_id}",
     response_model=VariantResponse,
-    dependencies=[_all_staff]
+    dependencies=[_admin]
 )
 def update_variant(
     product_id: UUID,
     variant_id: UUID,
     data: VariantUpdateRequest,
     db: Session = Depends(get_db),
+    use_case: VariantUseCases = Depends(get_variant_use_cases),
     context: dict = Depends(get_current_auth_context)
 ):
 
     branch_id = UUID(str(context["payload"]["branch_id"]))
 
-    use_case = get_variant_use_cases(db)
-
     try:
+
         result = use_case.update(
             variant_id=variant_id,
             product_id=product_id,
@@ -168,6 +174,7 @@ def update_variant(
         )
 
         db.commit()
+
         return result
 
     except Exception:
@@ -181,20 +188,20 @@ def update_variant(
 
 @router.delete(
     "/{product_id}/variants/{variant_id}",
-    dependencies=[_all_staff]
+    dependencies=[_admin]
 )
 def delete_variant(
     product_id: UUID,
     variant_id: UUID,
     db: Session = Depends(get_db),
+    use_case: VariantUseCases = Depends(get_variant_use_cases),
     context: dict = Depends(get_current_auth_context)
 ):
 
     branch_id = UUID(str(context["payload"]["branch_id"]))
 
-    use_case = get_variant_use_cases(db)
-
     try:
+
         result = use_case.delete(
             variant_id=variant_id,
             product_id=product_id,
@@ -202,6 +209,7 @@ def delete_variant(
         )
 
         db.commit()
+
         return result
 
     except Exception:
@@ -210,26 +218,26 @@ def delete_variant(
 
 
 # --------------------------------------------------
-# REACTIVAR VARIANTE
+# RESTAURAR VARIANTE
 # --------------------------------------------------
 
 @router.patch(
     "/{product_id}/variants/{variant_id}/restore",
     response_model=VariantResponse,
-    dependencies=[_all_staff]
+    dependencies=[_admin]
 )
 def restore_variant(
     product_id: UUID,
     variant_id: UUID,
     db: Session = Depends(get_db),
+    use_case: VariantUseCases = Depends(get_variant_use_cases),
     context: dict = Depends(get_current_auth_context)
 ):
 
     branch_id = UUID(str(context["payload"]["branch_id"]))
 
-    use_case = get_variant_use_cases(db)
-
     try:
+
         result = use_case.restore(
             variant_id=variant_id,
             product_id=product_id,
@@ -237,6 +245,7 @@ def restore_variant(
         )
 
         db.commit()
+
         return result
 
     except Exception:

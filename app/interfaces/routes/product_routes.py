@@ -8,6 +8,12 @@ from app.core.database import get_db
 from app.interfaces.dependencies.auth_dependencies import get_current_auth_context
 
 from app.infrastructure.repositories.product_repository import ProductRepository
+from app.infrastructure.repositories.product_variant_repository import (
+    ProductVariantRepository
+)
+from app.infrastructure.repositories.product_component_repository import (
+    ProductComponentRepository
+)
 
 from app.application.catalog.products.product_use_cases import (
     ListProductsUseCase,
@@ -23,31 +29,6 @@ from app.interfaces.schemas.product_schema import (
     ProductResponse
 )
 
-from app.infrastructure.repositories.product_role_repository import (
-    ProductRoleRepository
-)
-
-from app.infrastructure.repositories.product_role_assignment_repository import (
-    ProductRoleAssignmentRepository
-)
-
-from app.application.catalog.product_roles.product_role_use_cases import (
-    GetProductRolesUseCase,
-    SyncProductRolesUseCase
-)
-
-from app.interfaces.schemas.product_role_schema import (
-    ProductRoleResponse,
-    SyncProductRolesRequest
-)
-
-from app.infrastructure.repositories.product_variant_repository import (
-    ProductVariantRepository
-)
-
-from app.infrastructure.repositories.product_component_repository import (
-    ProductComponentRepository
-)
 
 router = APIRouter(
     prefix="/products",
@@ -55,9 +36,35 @@ router = APIRouter(
 )
 
 
+# --------------------------------------------------
+# Sucursal autenticada
+# --------------------------------------------------
+
 def get_branch_id(context: dict) -> UUID:
     return context["payload"]["branch_id"]
 
+
+# --------------------------------------------------
+# Mapear entidad a respuesta
+# --------------------------------------------------
+
+def map_product_response(product) -> ProductResponse:
+
+    return ProductResponse.model_validate({
+        "id": product.id,
+        "name": product.name,
+        "sale_price": product.sale_price,
+        "cost_price": product.cost_price,
+        "image_url": product.image_url,
+        "is_available": product.is_available,
+        "is_active": product.is_active,
+        "category": product.category
+    })
+
+
+# --------------------------------------------------
+# Listar productos
+# --------------------------------------------------
 
 @router.get("")
 def list_products(
@@ -69,13 +76,13 @@ def list_products(
     context: dict = Depends(get_current_auth_context),
     db: Session = Depends(get_db)
 ):
+
     branch_id = get_branch_id(context)
 
     repo = ProductRepository(db)
-
     use_case = ListProductsUseCase(repo)
 
-    return use_case.execute(
+    result = use_case.execute(
         branch_id=branch_id,
         page=page,
         page_size=page_size,
@@ -83,6 +90,18 @@ def list_products(
         is_active=is_active,
         is_available=is_available
     )
+
+    result["items"] = [
+        map_product_response(product)
+        for product in result["items"]
+    ]
+
+    return result
+
+
+# --------------------------------------------------
+# Obtener producto
+# --------------------------------------------------
 
 @router.get(
     "/{product_id}",
@@ -93,17 +112,23 @@ def get_product(
     context: dict = Depends(get_current_auth_context),
     db: Session = Depends(get_db)
 ):
+
     branch_id = get_branch_id(context)
 
     repo = ProductRepository(db)
-
     use_case = GetProductUseCase(repo)
 
-    return use_case.execute(
+    result = use_case.execute(
         product_id=product_id,
         branch_id=branch_id
     )
 
+    return map_product_response(result)
+
+
+# --------------------------------------------------
+# Crear producto
+# --------------------------------------------------
 
 @router.post(
     "",
@@ -115,16 +140,15 @@ def create_product(
     context: dict = Depends(get_current_auth_context),
     db: Session = Depends(get_db)
 ):
+
     branch_id = get_branch_id(context)
 
     repo = ProductRepository(db)
-
     use_case = CreateProductUseCase(repo)
 
     result = use_case.execute(
         branch_id=branch_id,
         name=data.name,
-        type_id=data.type_id,
         category_id=data.category_id,
         sale_price=data.sale_price,
         cost_price=data.cost_price,
@@ -133,7 +157,12 @@ def create_product(
 
     db.commit()
 
-    return result
+    return map_product_response(result)
+
+
+# --------------------------------------------------
+# Actualizar producto
+# --------------------------------------------------
 
 @router.put(
     "/{product_id}",
@@ -145,6 +174,7 @@ def update_product(
     context: dict = Depends(get_current_auth_context),
     db: Session = Depends(get_db)
 ):
+
     branch_id = get_branch_id(context)
 
     product_repo = ProductRepository(db)
@@ -167,7 +197,12 @@ def update_product(
 
     db.commit()
 
-    return result
+    return map_product_response(result)
+
+
+# --------------------------------------------------
+# Eliminar producto
+# --------------------------------------------------
 
 @router.delete("/{product_id}")
 def delete_product(
@@ -175,10 +210,10 @@ def delete_product(
     context: dict = Depends(get_current_auth_context),
     db: Session = Depends(get_db)
 ):
+
     branch_id = get_branch_id(context)
 
     repo = ProductRepository(db)
-
     use_case = DeleteProductUseCase(repo)
 
     result = use_case.execute(
@@ -189,58 +224,3 @@ def delete_product(
     db.commit()
 
     return result
-
-@router.get(
-    "/{product_id}/roles",
-    response_model=list[ProductRoleResponse]
-)
-def get_product_roles(
-    product_id: UUID,
-    context: dict = Depends(get_current_auth_context),
-    db: Session = Depends(get_db)
-):
-    branch_id = get_branch_id(context)
-
-    product_repo = ProductRepository(db)
-    assignment_repo = ProductRoleAssignmentRepository(db)
-
-    use_case = GetProductRolesUseCase(
-        product_repo,
-        assignment_repo
-    )
-
-    return use_case.execute(
-        product_id=product_id,
-        branch_id=branch_id
-    )
-
-@router.put("/{product_id}/roles")
-def sync_product_roles(
-    product_id: UUID,
-    data: SyncProductRolesRequest,
-    context: dict = Depends(get_current_auth_context),
-    db: Session = Depends(get_db)
-):
-    branch_id = get_branch_id(context)
-
-    product_repo = ProductRepository(db)
-    role_repo = ProductRoleRepository(db)
-    assignment_repo = ProductRoleAssignmentRepository(db)
-
-    use_case = SyncProductRolesUseCase(
-        product_repo,
-        role_repo,
-        assignment_repo
-    )
-
-    result = use_case.execute(
-        product_id=product_id,
-        branch_id=branch_id,
-        role_codes=data.role_codes
-    )
-
-    db.commit()
-
-    return {
-        "message": "Roles del producto actualizados correctamente"
-    }
