@@ -2,8 +2,8 @@
 from typing import Optional
 from uuid import UUID
 from decimal import Decimal
-from sqlalchemy import and_
-from sqlalchemy import func
+
+from sqlalchemy import and_, func
 from sqlalchemy.orm import Session, joinedload
 
 from app.infrastructure.models.order_group_model import OrderGroupModel
@@ -14,18 +14,18 @@ from app.infrastructure.models.product_variant_model import ProductVariantModel
 from app.infrastructure.models.menu_day_slot_model import MenuDaySlotModel
 from app.infrastructure.models.menu_day_model import MenuDayModel
 from app.infrastructure.models.menu_day_entry_model import MenuDayEntryModel
+from app.infrastructure.models.category_model import CategoryModel
 
 from app.domain.order.order_entity import (
     OrderEntity,
     OrderItemEntity,
 )
 from app.domain.enums.order_enum import OrderStatus
-from app.infrastructure.models.category_model import CategoryModel
+
 
 # --------------------------------------------------
 # MAPPERS
 # --------------------------------------------------
-
 
 def _item_to_entity(item: OrderItemModel) -> OrderItemEntity:
     return OrderItemEntity(
@@ -33,17 +33,25 @@ def _item_to_entity(item: OrderItemModel) -> OrderItemEntity:
         order_id=item.order_id,
         product_id=item.product_id,
         product_name=item.product.name if item.product else "",
-        item_type=item.item_type,
+
         quantity=item.quantity,
         unit_price=item.unit_price,
         subtotal=item.subtotal,
+
+        category_id=item.category_id,
+        category_name=item.category_name,
+
         is_free=item.is_free,
+
         variant_id=item.variant_id,
         variant_name=item.variant.name if item.variant else None,
+
         menu_slot_id=item.menu_slot_id,
         menu_entry_id=item.menu_entry_id,
+
         parent_item_id=item.parent_item_id,
         notes=item.notes,
+
         children=[
             _item_to_entity(child)
             for child in (item.children or [])
@@ -72,9 +80,12 @@ def _order_to_entity(order: OrderModel) -> OrderEntity:
 def _item_options():
     return joinedload(OrderModel.order_items).options(
         joinedload(OrderItemModel.product),
+        joinedload(OrderItemModel.category),
         joinedload(OrderItemModel.variant),
-        joinedload(OrderItemModel.children).joinedload(
-            OrderItemModel.product
+        joinedload(OrderItemModel.children).options(
+            joinedload(OrderItemModel.product),
+            joinedload(OrderItemModel.category),
+            joinedload(OrderItemModel.variant),
         ),
     )
 
@@ -100,8 +111,8 @@ class OrderRepository:
                 OrderModel.group_id == OrderGroupModel.id,
             )
             .filter(
-                OrderModel.is_deleted == False,
-                OrderGroupModel.is_deleted == False,
+                OrderModel.is_deleted.is_(False),
+                OrderGroupModel.is_deleted.is_(False),
             )
             .options(_item_options())
         )
@@ -159,7 +170,7 @@ class OrderRepository:
         group = self._db.query(OrderGroupModel).filter(
             OrderGroupModel.id == group_id,
             OrderGroupModel.branch_id == branch_id,
-            OrderGroupModel.is_deleted == False,
+            OrderGroupModel.is_deleted.is_(False),
             OrderGroupModel.status == "abierto",
         ).first()
 
@@ -184,7 +195,6 @@ class OrderRepository:
     # ACTUALIZAR TOTAL DEL PEDIDO
     # --------------------------------------------------
 
-    
     def update_total(
         self,
         order_id: UUID,
@@ -200,9 +210,9 @@ class OrderRepository:
             )
             .filter(
                 OrderModel.id == order_id,
-                OrderModel.is_deleted == False,
+                OrderModel.is_deleted.is_(False),
                 OrderGroupModel.branch_id == branch_id,
-                OrderGroupModel.is_deleted == False,
+                OrderGroupModel.is_deleted.is_(False),
             )
             .first()
         )
@@ -211,7 +221,6 @@ class OrderRepository:
             return False
 
         order.total = total
-
         self._db.flush()
 
         return True
@@ -234,9 +243,9 @@ class OrderRepository:
             )
             .filter(
                 OrderModel.id == order_id,
-                OrderModel.is_deleted == False,
+                OrderModel.is_deleted.is_(False),
                 OrderGroupModel.branch_id == branch_id,
-                OrderGroupModel.is_deleted == False,
+                OrderGroupModel.is_deleted.is_(False),
             )
             .with_for_update(of=OrderModel)
             .first()
@@ -259,9 +268,9 @@ class OrderRepository:
             )
             .filter(
                 OrderModel.id == order_id,
-                OrderModel.is_deleted == False,
+                OrderModel.is_deleted.is_(False),
                 OrderGroupModel.branch_id == branch_id,
-                OrderGroupModel.is_deleted == False,
+                OrderGroupModel.is_deleted.is_(False),
             )
             .first()
         )
@@ -286,11 +295,11 @@ class OrderRepository:
 
         updated = self._db.query(OrderModel).filter(
             OrderModel.group_id == group_id,
-            OrderModel.is_deleted == False,
+            OrderModel.is_deleted.is_(False),
             OrderModel.group.has(
                 and_(
                     OrderGroupModel.branch_id == branch_id,
-                    OrderGroupModel.is_deleted == False,
+                    OrderGroupModel.is_deleted.is_(False),
                 )
             ),
             OrderModel.status != OrderStatus.CANCELADO.value,
@@ -316,9 +325,9 @@ class OrderRepository:
         return self._db.query(ProductModel.id).filter(
             ProductModel.id == product_id,
             ProductModel.branch_id == branch_id,
-            ProductModel.is_deleted == False,
-            ProductModel.is_active == True,
-            ProductModel.is_available == True,
+            ProductModel.is_deleted.is_(False),
+            ProductModel.is_active.is_(True),
+            ProductModel.is_available.is_(True),
         ).first() is not None
 
     # --------------------------------------------------
@@ -334,12 +343,44 @@ class OrderRepository:
         product = self._db.query(ProductModel).filter(
             ProductModel.id == product_id,
             ProductModel.branch_id == branch_id,
-            ProductModel.is_deleted == False,
-            ProductModel.is_active == True,
-            ProductModel.is_available == True,
+            ProductModel.is_deleted.is_(False),
+            ProductModel.is_active.is_(True),
+            ProductModel.is_available.is_(True),
         ).first()
 
         return product.sale_price if product else None
+
+    # --------------------------------------------------
+    # VALIDAR SI EL PRODUCTO ADMITE VARIANTES
+    # --------------------------------------------------
+
+    def product_accepts_variants(
+        self,
+        product_id: UUID,
+        branch_id: UUID,
+    ) -> bool:
+
+        result = (
+            self._db.query(ProductModel.id)
+            .join(
+                CategoryModel,
+                CategoryModel.id == ProductModel.category_id,
+            )
+            .filter(
+                ProductModel.id == product_id,
+                ProductModel.branch_id == branch_id,
+                ProductModel.is_deleted.is_(False),
+                ProductModel.is_active.is_(True),
+                ProductModel.is_available.is_(True),
+                CategoryModel.branch_id == branch_id,
+                CategoryModel.is_deleted.is_(False),
+                CategoryModel.is_active.is_(True),
+                CategoryModel.product_type.has(code="variants"),
+            )
+            .first()
+        )
+
+        return result is not None
 
     # --------------------------------------------------
     # OBTENER PRECIO DE VARIANTE
@@ -358,15 +399,23 @@ class OrderRepository:
                 ProductModel,
                 ProductVariantModel.product_id == ProductModel.id,
             )
+            .join(
+                CategoryModel,
+                CategoryModel.id == ProductModel.category_id,
+            )
             .filter(
                 ProductVariantModel.id == variant_id,
                 ProductVariantModel.product_id == product_id,
-                ProductVariantModel.is_deleted == False,
-                ProductVariantModel.is_available == True,
+                ProductVariantModel.is_deleted.is_(False),
+                ProductVariantModel.is_available.is_(True),
                 ProductModel.branch_id == branch_id,
-                ProductModel.is_deleted == False,
-                ProductModel.is_active == True,
-                ProductModel.is_available == True,
+                ProductModel.is_deleted.is_(False),
+                ProductModel.is_active.is_(True),
+                ProductModel.is_available.is_(True),
+                CategoryModel.branch_id == branch_id,
+                CategoryModel.is_deleted.is_(False),
+                CategoryModel.is_active.is_(True),
+                CategoryModel.product_type.has(code="variants"),
             )
             .first()
         )
@@ -380,6 +429,7 @@ class OrderRepository:
     def get_slot_price(
         self,
         slot_id: UUID,
+        product_id: UUID,
         branch_id: UUID,
     ) -> Optional[Decimal]:
 
@@ -391,10 +441,12 @@ class OrderRepository:
             )
             .filter(
                 MenuDaySlotModel.id == slot_id,
-                MenuDaySlotModel.is_deleted == False,
+                MenuDaySlotModel.product_id == product_id,
+                MenuDaySlotModel.is_deleted.is_(False),
+                MenuDaySlotModel.is_available.is_(True),
                 MenuDayModel.branch_id == branch_id,
-                MenuDayModel.is_deleted == False,
-                MenuDayModel.is_active == True,
+                MenuDayModel.is_deleted.is_(False),
+                MenuDayModel.is_active.is_(True),
             )
             .first()
         )
@@ -405,10 +457,10 @@ class OrderRepository:
     # DESCONTAR STOCK DEL SLOT
     # --------------------------------------------------
 
-    
     def decrement_slot_stock(
         self,
         slot_id: UUID,
+        product_id: UUID,
         branch_id: UUID,
         quantity: int = 1,
     ) -> bool:
@@ -424,10 +476,11 @@ class OrderRepository:
             )
             .filter(
                 MenuDaySlotModel.id == slot_id,
-                MenuDaySlotModel.is_deleted == False,
+                MenuDaySlotModel.product_id == product_id,
+                MenuDaySlotModel.is_deleted.is_(False),
                 MenuDayModel.branch_id == branch_id,
-                MenuDayModel.is_deleted == False,
-                MenuDayModel.is_active == True,
+                MenuDayModel.is_deleted.is_(False),
+                MenuDayModel.is_active.is_(True),
             )
             .with_for_update()
             .first()
@@ -436,7 +489,6 @@ class OrderRepository:
         if not slot or not slot.is_available:
             return False
 
-        # Si no controla stock, no se descuenta nada.
         if not slot.has_stock:
             return True
 
@@ -456,7 +508,6 @@ class OrderRepository:
     # RESTAURAR STOCK DEL SLOT
     # --------------------------------------------------
 
-   
     def restore_slot_stock(
         self,
         slot_id: UUID,
@@ -475,9 +526,9 @@ class OrderRepository:
             )
             .filter(
                 MenuDaySlotModel.id == slot_id,
-                MenuDaySlotModel.is_deleted == False,
+                MenuDaySlotModel.is_deleted.is_(False),
                 MenuDayModel.branch_id == branch_id,
-                MenuDayModel.is_deleted == False,
+                MenuDayModel.is_deleted.is_(False),
             )
             .with_for_update()
             .first()
@@ -519,10 +570,10 @@ class OrderRepository:
             )
             .filter(
                 OrderItemModel.order_id == order_id,
-                OrderItemModel.is_deleted == False,
-                OrderModel.is_deleted == False,
+                OrderItemModel.is_deleted.is_(False),
+                OrderModel.is_deleted.is_(False),
                 OrderGroupModel.branch_id == branch_id,
-                OrderGroupModel.is_deleted == False,
+                OrderGroupModel.is_deleted.is_(False),
                 OrderItemModel.menu_slot_id.isnot(None),
                 OrderItemModel.parent_item_id.is_(None),
             )
@@ -531,27 +582,21 @@ class OrderRepository:
 
         for item in items:
             if item.menu_slot_id:
-                if item.quantity != item.quantity.to_integral_value():
-                    raise ValueError(
-                        "La cantidad de platos del menú debe ser entera."
-                    )
-
                 self.restore_slot_stock(
-                    item.menu_slot_id,
-                    branch_id,
-                    int(item.quantity),
+                    slot_id=item.menu_slot_id,
+                    branch_id=branch_id,
+                    quantity=item.quantity,
                 )
 
     # --------------------------------------------------
     # CONTAR PRODUCTOS DE MENÚ
     # --------------------------------------------------
 
-    
     def count_menu_items_in_order(
         self,
         order_id: UUID,
         branch_id: UUID,
-    ) -> Decimal:
+    ) -> int:
 
         result = (
             self._db.query(func.sum(OrderItemModel.quantity))
@@ -565,29 +610,28 @@ class OrderRepository:
             )
             .filter(
                 OrderItemModel.order_id == order_id,
-                OrderItemModel.is_deleted == False,
-                OrderModel.is_deleted == False,
+                OrderItemModel.is_deleted.is_(False),
+                OrderModel.is_deleted.is_(False),
                 OrderGroupModel.branch_id == branch_id,
-                OrderGroupModel.is_deleted == False,
+                OrderGroupModel.is_deleted.is_(False),
                 OrderItemModel.menu_slot_id.isnot(None),
                 OrderItemModel.parent_item_id.is_(None),
-                OrderItemModel.is_free == False,
+                OrderItemModel.is_free.is_(False),
             )
             .scalar()
         )
 
-        return result or Decimal("0")
+        return int(result or 0)
 
     # --------------------------------------------------
     # CONTAR ENTRADAS
     # --------------------------------------------------
 
-    
     def count_entry_items_in_order(
         self,
         order_id: UUID,
         branch_id: UUID,
-    ) -> Decimal:
+    ) -> int:
 
         result = (
             self._db.query(func.sum(OrderItemModel.quantity))
@@ -601,30 +645,28 @@ class OrderRepository:
             )
             .filter(
                 OrderItemModel.order_id == order_id,
-                OrderItemModel.is_deleted == False,
-                OrderModel.is_deleted == False,
+                OrderItemModel.is_deleted.is_(False),
+                OrderModel.is_deleted.is_(False),
                 OrderGroupModel.branch_id == branch_id,
-                OrderGroupModel.is_deleted == False,
+                OrderGroupModel.is_deleted.is_(False),
                 OrderItemModel.menu_entry_id.isnot(None),
-                OrderItemModel.is_free == True,
+                OrderItemModel.parent_item_id.is_(None),
+                OrderItemModel.is_free.is_(True),
             )
             .scalar()
         )
 
-        return result or Decimal("0")
-
+        return int(result or 0)
 
     # --------------------------------------------------
     # AGREGAR ITEM AL PEDIDO
     # --------------------------------------------------
 
-    
     def add_item(
         self,
         order_id: UUID,
         branch_id: UUID,
         product_id: UUID,
-        item_type: str,
         quantity: Decimal,
         unit_price: Decimal,
         subtotal: Decimal,
@@ -636,11 +678,12 @@ class OrderRepository:
         notes: Optional[str] = None,
     ) -> Optional[OrderItemModel]:
 
-        # Validar cantidades y precios.
         if quantity <= 0 or unit_price < 0 or subtotal < 0:
             return None
 
-        # Validar pedido y sucursal.
+        if menu_slot_id and menu_entry_id:
+            return None
+
         order_exists = (
             self._db.query(OrderModel.id)
             .join(
@@ -649,9 +692,9 @@ class OrderRepository:
             )
             .filter(
                 OrderModel.id == order_id,
-                OrderModel.is_deleted == False,
+                OrderModel.is_deleted.is_(False),
                 OrderGroupModel.branch_id == branch_id,
-                OrderGroupModel.is_deleted == False,
+                OrderGroupModel.is_deleted.is_(False),
             )
             .first()
         )
@@ -659,22 +702,42 @@ class OrderRepository:
         if not order_exists:
             return None
 
-        # Validar producto.
-        if not self.product_belongs_to_branch(product_id, branch_id):
+        product = (
+            self._db.query(ProductModel)
+            .options(joinedload(ProductModel.category))
+            .join(
+                CategoryModel,
+                CategoryModel.id == ProductModel.category_id,
+            )
+            .filter(
+                ProductModel.id == product_id,
+                ProductModel.branch_id == branch_id,
+                ProductModel.is_deleted.is_(False),
+                ProductModel.is_active.is_(True),
+                ProductModel.is_available.is_(True),
+                CategoryModel.branch_id == branch_id,
+                CategoryModel.is_deleted.is_(False),
+                CategoryModel.is_active.is_(True),
+            )
+            .first()
+        )
+
+        if not product or not product.category:
             return None
 
-        # Validar variante, si corresponde.
+        category_id = product.category.id
+        category_name = product.category.name
+
         if variant_id:
             variant_price = self.get_variant_price(
-                variant_id,
-                product_id,
-                branch_id,
+                variant_id=variant_id,
+                product_id=product_id,
+                branch_id=branch_id,
             )
 
             if variant_price is None:
                 return None
 
-        # Validar slot de menú, si corresponde.
         if menu_slot_id:
             slot = (
                 self._db.query(MenuDaySlotModel)
@@ -685,11 +748,10 @@ class OrderRepository:
                 .filter(
                     MenuDaySlotModel.id == menu_slot_id,
                     MenuDaySlotModel.product_id == product_id,
-                    MenuDaySlotModel.is_deleted == False,
-                    # MenuDaySlotModel.is_available == True,
+                    MenuDaySlotModel.is_deleted.is_(False),
                     MenuDayModel.branch_id == branch_id,
-                    MenuDayModel.is_deleted == False,
-                    MenuDayModel.is_active == True,
+                    MenuDayModel.is_deleted.is_(False),
+                    MenuDayModel.is_active.is_(True),
                 )
                 .first()
             )
@@ -697,7 +759,6 @@ class OrderRepository:
             if not slot:
                 return None
 
-        # Validar entrada del menú, si corresponde.
         if menu_entry_id:
             entry = (
                 self._db.query(MenuDayEntryModel)
@@ -708,11 +769,11 @@ class OrderRepository:
                 .filter(
                     MenuDayEntryModel.id == menu_entry_id,
                     MenuDayEntryModel.product_id == product_id,
-                    MenuDayEntryModel.is_deleted == False,
-                    MenuDayEntryModel.is_active == True,
+                    MenuDayEntryModel.is_deleted.is_(False),
+                    MenuDayEntryModel.is_active.is_(True),
                     MenuDayModel.branch_id == branch_id,
-                    MenuDayModel.is_deleted == False,
-                    MenuDayModel.is_active == True,
+                    MenuDayModel.is_deleted.is_(False),
+                    MenuDayModel.is_active.is_(True),
                 )
                 .first()
             )
@@ -720,14 +781,14 @@ class OrderRepository:
             if not entry:
                 return None
 
-        # Validar que el padre pertenezca al mismo pedido.
         if parent_item_id:
             parent_exists = (
                 self._db.query(OrderItemModel.id)
                 .filter(
                     OrderItemModel.id == parent_item_id,
                     OrderItemModel.order_id == order_id,
-                    OrderItemModel.is_deleted == False,
+                    OrderItemModel.is_deleted.is_(False),
+                    OrderItemModel.parent_item_id.is_(None),
                 )
                 .first()
             )
@@ -735,14 +796,17 @@ class OrderRepository:
             if not parent_exists:
                 return None
 
-        # Crear ítem.
         item = OrderItemModel(
             order_id=order_id,
             product_id=product_id,
-            item_type=item_type,
+
+            category_id=category_id,
+            category_name=category_name,
+
             quantity=quantity,
             unit_price=unit_price,
             subtotal=subtotal,
+
             is_free=is_free,
             variant_id=variant_id,
             menu_slot_id=menu_slot_id,
@@ -755,7 +819,7 @@ class OrderRepository:
         self._db.flush()
 
         return item
-   
+
     # --------------------------------------------------
     # VALIDAR FUNCIÓN DEL PRODUCTO SEGÚN SU CATEGORÍA
     # --------------------------------------------------
@@ -789,8 +853,7 @@ class OrderRepository:
 
         return result is not None
 
-
-        # --------------------------------------------------
+    # --------------------------------------------------
     # VALIDAR FUNCIÓN DEL PRODUCTO EN EL MENÚ
     # --------------------------------------------------
 
@@ -823,9 +886,9 @@ class OrderRepository:
         )
 
         return result is not None
-    
+
     # --------------------------------------------------
-    # VALIDAR SI EL PRODUCTO PADRE DE UN ITEM PERMITE ADICIONALES
+    # VALIDAR SI EL PRODUCTO PADRE PERMITE ADICIONALES
     # --------------------------------------------------
 
     def parent_item_allows_addons(
@@ -877,7 +940,7 @@ class OrderRepository:
         return result is True
 
     # --------------------------------------------------
-    # VALIDAR SI LA CATEGORÍA DEL PRODUCTO PERMITE ADICIONALES
+    # VALIDAR SI LA CATEGORÍA PERMITE ADICIONALES
     # --------------------------------------------------
 
     def category_allows_addons(

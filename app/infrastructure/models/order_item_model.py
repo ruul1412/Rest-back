@@ -1,16 +1,26 @@
 
-from sqlalchemy import Column, String, Numeric, Boolean, ForeignKey, CheckConstraint
+from sqlalchemy import (
+    Column,
+    String,
+    Numeric,
+    Boolean,
+    ForeignKey,
+    CheckConstraint,
+)
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import relationship
+
 from app.core.database import Base
 from app.infrastructure.db.mixins.auditable import AuditableBase
+
 import uuid
 
 
 class OrderItemModel(Base, AuditableBase):
+
     __tablename__ = "order_items"
 
-    id = Column(
+    id = Column( 
         UUID(as_uuid=True),
         primary_key=True,
         default=uuid.uuid4
@@ -26,6 +36,18 @@ class OrderItemModel(Base, AuditableBase):
         UUID(as_uuid=True),
         ForeignKey("products.id"),
         nullable=False
+    )
+
+    # Snapshot de categoría al momento de la venta
+    category_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("categories.id", ondelete="SET NULL"),
+        nullable=True
+    )
+
+    category_name = Column(
+        String(100),
+        nullable=True
     )
 
     variant_id = Column(
@@ -52,15 +74,25 @@ class OrderItemModel(Base, AuditableBase):
         nullable=True
     )
 
-    item_type = Column(String(15), nullable=False)
+    quantity = Column(
+        Numeric(12, 3),
+        nullable=False
+    )
 
-    quantity = Column(Numeric(12, 3), nullable=False)
+    unit_price = Column(
+        Numeric(10, 2),
+        nullable=False
+    )
 
-    unit_price = Column(Numeric(10, 2), nullable=False)
+    subtotal = Column(
+        Numeric(10, 2),
+        nullable=False
+    )
 
-    subtotal = Column(Numeric(10, 2), nullable=False)
-
-    notes = Column(String, nullable=True)
+    notes = Column(
+        String,
+        nullable=True
+    )
 
     is_free = Column(
         Boolean,
@@ -72,40 +104,37 @@ class OrderItemModel(Base, AuditableBase):
     # Relaciones
     order = relationship(
         "OrderModel",
-        back_populates="order_items"
+        back_populates="items"
     )
 
     product = relationship(
-        "ProductModel",
-        back_populates="order_items"
+        "ProductModel"
+    )
+
+    category = relationship(
+        "CategoryModel"
     )
 
     variant = relationship(
-        "ProductVariantModel",
-        back_populates="order_items"
+        "ProductVariantModel"
     )
 
     menu_slot = relationship(
-        "MenuDaySlotModel",
-        back_populates="order_items"
+        "MenuDaySlotModel"
     )
 
     menu_entry = relationship(
-        "MenuDayEntryModel",
-        back_populates="order_items"
+        "MenuDayEntryModel"
     )
 
-    # Relación reflexiva
     parent = relationship(
         "OrderItemModel",
-        remote_side="OrderItemModel.id",
-        foreign_keys="[OrderItemModel.parent_item_id]",
+        remote_side=[id],
         back_populates="children"
     )
 
     children = relationship(
         "OrderItemModel",
-        foreign_keys="[OrderItemModel.parent_item_id]",
         back_populates="parent"
     )
 
