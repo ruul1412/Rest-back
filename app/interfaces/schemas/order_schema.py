@@ -5,7 +5,6 @@ from uuid import UUID
 from decimal import Decimal
 from datetime import datetime
 
-SALE_TYPES = {"menu", "carta", "adicional", "entrada"}
 
 ORDER_STATUSES = {
     "pendiente",
@@ -33,26 +32,19 @@ class OrderItemAdicionalRequest(BaseModel):
 
 class OrderItemRequest(BaseModel):
     product_id: UUID
-    sale_type: str
     quantity: int = 1
+
     variant_id: Optional[UUID] = None
+
     menu_slot_id: Optional[UUID] = None
     menu_entry_id: Optional[UUID] = None
+
     parent_item_id: Optional[UUID] = None
     notes: Optional[str] = None
 
     adicionales: list[OrderItemAdicionalRequest] = Field(
         default_factory=list
     )
-
-    @field_validator("sale_type")
-    @classmethod
-    def valid_sale_type(cls, v):
-        if v not in SALE_TYPES:
-            raise ValueError(
-                f"sale_type inválido. Opciones: {SALE_TYPES}"
-            )
-        return v
 
     @field_validator("quantity")
     @classmethod
@@ -62,49 +54,19 @@ class OrderItemRequest(BaseModel):
         return v
 
     @model_validator(mode="after")
-    def validate_sale_relationships(self):
+    def validate_relationships(self):
 
-        # MENU
-        if self.sale_type == "menu":
-            if not self.menu_slot_id:
-                raise ValueError(
-                    "Los productos de menú requieren menu_slot_id"
-                )
-
-        elif self.menu_slot_id is not None:
-            raise ValueError(
-                "menu_slot_id solamente puede utilizarse en productos de menú"
-            )
-
-        # ENTRADA
-        if self.sale_type == "entrada":
-            if not self.menu_entry_id:
-                raise ValueError(
-                    "Las entradas requieren menu_entry_id"
-                )
-
-        elif self.menu_entry_id is not None:
-            raise ValueError(
-                "menu_entry_id solamente puede utilizarse en entradas"
-            )
-
-        # VARIANTES
-        if self.variant_id is not None and self.sale_type != "carta":
-            raise ValueError(
-                "Las variantes solamente pueden utilizarse en productos de carta"
-            )
-
-        # PRODUCTO PADRE
+        # No puede ser simultáneamente plato principal y entrada.
         if (
-            self.parent_item_id is not None
-            and self.sale_type != "adicional"
+            self.menu_slot_id is not None
+            and self.menu_entry_id is not None
         ):
             raise ValueError(
-                "parent_item_id solamente puede utilizarse en adicionales"
+                "Un producto no puede tener menu_slot_id y menu_entry_id simultáneamente"
             )
 
-        # ADICIONALES ANIDADOS
-        if self.sale_type == "adicional" and self.adicionales:
+        # Los adicionales anidados no pueden contener otros adicionales.
+        if self.adicionales and self.parent_item_id is not None:
             raise ValueError(
                 "Un adicional no puede contener otros adicionales"
             )
@@ -116,7 +78,6 @@ class OrderItemResponse(BaseModel):
     id: UUID
     product_id: UUID
     product_name: str
-    item_type: str
 
     quantity: Decimal
     unit_price: Decimal

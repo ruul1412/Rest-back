@@ -269,11 +269,13 @@ def get_order(
     ).execute(order_id, branch_id)
 
 
+
 @route_message("Pedido creado correctamente")
 @router.post(
     "/groups/{group_id}/orders",
     response_model=OrderResponse,
     status_code=201,
+    dependencies=[_create_order],
 )
 def create_order(
     group_id: UUID,
@@ -289,12 +291,48 @@ def create_order(
             order_repo=OrderRepository(db),
         ).execute(group_id, data, branch_id)
 
+        # Primero confirmar la transacción.
         db.commit()
-        return result
 
     except Exception:
         db.rollback()
         raise
+
+    # --------------------------------------------------
+    # IMPRIMIR COMANDA DESPUÉS DEL COMMIT
+    # --------------------------------------------------
+
+    try:
+        from app.core.printer import print_comanda
+        from app.application.order.order_use_cases import (
+            _build_comanda_items,
+        )
+
+        order_entity = OrderRepository(db).get_by_id(
+            order_id=result.id,
+            branch_id=branch_id,
+        )
+
+        group = OrderGroupRepository(db).get_by_id(
+            group_id=group_id,
+            branch_id=branch_id,
+        )
+
+        if order_entity and group:
+            print_comanda(
+                tipo=data.type or "mesa",
+                cliente_nombre=group.customer_name,
+                notas_group=group.notes_group,
+                items=_build_comanda_items(order_entity.items),
+            )
+
+    except Exception as e:
+        print(
+            f"[PRINTER] No se pudo imprimir la comanda: {e}"
+        )
+
+    return result
+
 
 
 @route_message("Estado del pedido actualizado correctamente")

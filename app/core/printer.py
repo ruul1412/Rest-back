@@ -66,79 +66,98 @@ def _separator(char: str = '-', width: int = 32) -> bytes:
 # ---------------------------------------------------------------------------
 # Consolidación de items
 # ---------------------------------------------------------------------------
-def _consolidate(items: list) -> list:
-    """
-    Devuelve dos listas: (platos, entradas).
 
-    PLATOS
-    ------
-    Agrupa por (product_id, sale_type, variant_id, notas).
-    - Sin nota   → se suman en una sola línea.
-    - Con nota   → línea propia por cada nota distinta.
-    - Adicionales (children) se consolidan dentro de su plato.
+def _consolidate(items: list) -> tuple[list, list]:
 
-    ENTRADAS / SOPAS
-    ----------------
-    Se extraen de los children de cada plato (y de items directos del mismo
-    tipo) y se suman globalmente por product_id, sin nota.
-    Items con cantidad 0 se descartan.
-    """
-    plato_buckets: dict[tuple, dict] = {}
-    entrada_buckets: dict[str, dict] = {}
+    plato_buckets = {}
+    entrada_buckets = {}
 
-    def _acumular_entrada(child: dict, qty: int):
+    def _acumular_entrada(item):
+        qty = item.get("cantidad", 0)
+
         if qty <= 0:
             return
-        pid = child.get("product_id", "")
-        if pid not in entrada_buckets:
-            entrada_buckets[pid] = {**child, "cantidad": qty, "notas": "", "children": []}
+
+        pid = item.get("product_id", "")
+        vid = item.get("variant_id") or ""
+        key = (pid, vid)
+
+        if key not in entrada_buckets:
+            entrada_buckets[key] = {
+                **item,
+                "cantidad": qty,
+                "notas": "",
+                "children": [],
+            }
         else:
-            entrada_buckets[pid]["cantidad"] += qty
+            entrada_buckets[key]["cantidad"] += qty
 
     for item in items:
-        st   = (item.get("sale_type") or "carta").lower()
-        pid  = item.get("product_id") or item.get("id", "")
-        vid  = item.get("variant_id") or ""
-        nota = (item.get("notas") or "").strip()
-        qty  = item.get("cantidad", 1)
 
-        # Item directo de tipo entrada/sopa → pool global
-        if st in TIPOS_ENTRADA:
-            _acumular_entrada(item, qty)
+        # Las entradas se agrupan globalmente.
+        if item.get("menu_entry_id"):
+            _acumular_entrada(item)
             continue
 
-        # Plato normal
-        key = (pid, st, vid, nota)
+        pid = item.get("product_id", "")
+        vid = item.get("variant_id") or ""
+        nota = (item.get("notas") or "").strip()
+
+        # Agrupar platos por producto, variante y nota.
+        key = (pid, vid, nota)
+
         if key not in plato_buckets:
-            plato_buckets[key] = {**item, "notas": nota, "children": []}
+            plato_buckets[key] = {
+                **item,
+                "notas": nota,
+                "children": [],
+            }
         else:
-            plato_buckets[key]["cantidad"] += qty
+            plato_buckets[key]["cantidad"] += item.get(
+                "cantidad", 1
+            )
 
-        # Procesar children
+        # Procesar adicionales del plato.
         for child in item.get("children", []):
-            child_st  = (child.get("sale_type") or "adicional").lower()
-            child_qty = child.get("cantidad", 0)
 
-            if child_st in TIPOS_ENTRADA:
-                _acumular_entrada(child, child_qty)
+            # Una entrada nunca debería estar anidada,
+            # pero conservamos esta comprobación.
+            if child.get("menu_entry_id"):
+                _acumular_entrada(child)
+                continue
+
+            cpid = child.get("product_id", "")
+            cvid = child.get("variant_id") or ""
+            cnota = (child.get("notas") or "").strip()
+
+            child_key = (cpid, cvid, cnota)
+
+            children = plato_buckets[key]["children"]
+
+            existing = next(
+                (
+                    c for c in children
+                    if (
+                        c.get("product_id", ""),
+                        c.get("variant_id") or "",
+                        (c.get("notas") or "").strip(),
+                    ) == child_key
+                ),
+                None,
+            )
+
+            if existing:
+                existing["cantidad"] += child.get("cantidad", 1)
             else:
-                # Adicional → consolidar dentro del plato
-                cpid  = child.get("product_id", "")
-                cnota = (child.get("notas") or "").strip()
-                ck    = (cpid, cnota)
-                existing = {
-                    (c.get("product_id"), (c.get("notas") or "").strip()): c
-                    for c in plato_buckets[key]["children"]
-                }
-                if ck in existing:
-                    existing[ck]["cantidad"] += child_qty
-                else:
-                    existing[ck] = {**child, "cantidad": child_qty}
-                plato_buckets[key]["children"] = list(existing.values())
+                children.append({
+                    **child,
+                    "notas": cnota,
+                })
 
-    platos   = list(plato_buckets.values())
-    entradas = list(entrada_buckets.values())
-    return platos, entradas
+    return (
+        list(plato_buckets.values()),
+        list(entrada_buckets.values()),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -262,9 +281,11 @@ def debug_items(items) -> None:
     for i, item in enumerate(items):
         children = item.get("children") or []
         print(
-            f"  [{i}] sale_type={item.get('sale_type')!r:12} "
-            f"cantidad={item.get('cantidad')}  "
-            f"name={item.get('product_name')!r}  "
+            f"  [{i}] "
+            f"menu_slot_id={item.get('menu_slot_id')} "
+            f"menu_entry_id={item.get('menu_entry_id')} "
+            f"cantidad={item.get('cantidad')} "
+            f"name={item.get('product_name')!r} "
             f"children={[c.get('product_name') for c in children]}",
             flush=True
         )
