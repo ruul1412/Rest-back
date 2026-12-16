@@ -32,7 +32,7 @@ def _item_resp(e: OrderItemEntity) -> OrderItemResponse:
         id=e.id,
         product_id=e.product_id,
         product_name=e.product_name,
-        item_type=e.item_type,
+        # item_type=e.item_type,
         quantity=e.quantity,
         unit_price=e.unit_price,
         subtotal=e.subtotal,

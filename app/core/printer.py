@@ -13,31 +13,80 @@ TIPOS_ENTRADA = {"entrada", "sopa"}
 # ---------------------------------------------------------------------------
 # Bajo nivel: socket → impresora
 # ---------------------------------------------------------------------------
-def send_to_printer(data: bytes, retries: int = 3, retry_delay: float = 0.6) -> bool:
-    """
-    Muchas impresoras térmicas de red duermen su módulo Wi-Fi/Ethernet tras
-    un rato sin tráfico, o solo aceptan una conexión TCP a la vez. El primer
-    intento después de estar inactiva puede colgarse hasta el timeout —
-    por eso reintentamos automáticamente con un pequeño delay en vez de
-    fallar directo (evita que el usuario tenga que cancelar y recrear
-    la orden para que imprima).
-    """
-    last_error = None
+
+def send_to_printer(
+    data: bytes,
+    retries: int = 3,
+    retry_delay: float = 0.6,
+) -> bool:
+
     for attempt in range(1, retries + 1):
+        start = time.perf_counter()
+
         try:
-            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            with socket.socket(
+                socket.AF_INET,
+                socket.SOCK_STREAM,
+            ) as s:
+
                 s.settimeout(5)
+
+                t1 = time.perf_counter()
                 s.connect((PRINTER_IP, PRINTER_PORT))
+                t2 = time.perf_counter()
+
                 s.sendall(data)
+                t3 = time.perf_counter()
+
+                print(
+                    f"[PRINTER] Intento {attempt}: "
+                    f"conexión={t2-t1:.3f}s | "
+                    f"envío={t3-t2:.3f}s | "
+                    f"total={t3-start:.3f}s | "
+                    f"bytes={len(data)}",
+                    flush=True,
+                )
+
             return True
+
         except Exception as e:
-            last_error = e
-            print(f"[PRINTER] Intento {attempt}/{retries} falló: {e}")
+            print(
+                f"[PRINTER] Intento {attempt}/{retries}: "
+                f"{type(e).__name__}: {e} | "
+                f"tiempo={time.perf_counter()-start:.3f}s",
+                flush=True,
+            )
+
             if attempt < retries:
                 time.sleep(retry_delay)
 
-    print(f"[PRINTER] Error tras {retries} intentos: {last_error}")
-    return False          # fallo silencioso — no revienta la orden
+    return False
+
+# def send_to_printer(data: bytes, retries: int = 3, retry_delay: float = 0.6) -> bool:
+#     """
+#     Muchas impresoras térmicas de red duermen su módulo Wi-Fi/Ethernet tras
+#     un rato sin tráfico, o solo aceptan una conexión TCP a la vez. El primer
+#     intento después de estar inactiva puede colgarse hasta el timeout —
+#     por eso reintentamos automáticamente con un pequeño delay en vez de
+#     fallar directo (evita que el usuario tenga que cancelar y recrear
+#     la orden para que imprima).
+#     """
+#     last_error = None
+#     for attempt in range(1, retries + 1):
+#         try:
+#             with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+#                 s.settimeout(5)
+#                 s.connect((PRINTER_IP, PRINTER_PORT))
+#                 s.sendall(data)
+#             return True
+#         except Exception as e:
+#             last_error = e
+#             print(f"[PRINTER] Intento {attempt}/{retries} falló: {e}")
+#             if attempt < retries:
+#                 time.sleep(retry_delay)
+
+#     print(f"[PRINTER] Error tras {retries} intentos: {last_error}")
+#     return False          # fallo silencioso — no revienta la orden
 
 
 # ---------------------------------------------------------------------------
