@@ -104,7 +104,7 @@ class OrderItemModel(Base, AuditableBase):
     # Relaciones
     order = relationship(
         "OrderModel",
-        back_populates="items"
+        back_populates="order_items"
     )
 
     product = relationship(
