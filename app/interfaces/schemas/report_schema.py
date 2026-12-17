@@ -27,7 +27,7 @@ class DailySummaryResponse(BaseModel):
 class TopProductResponse(BaseModel):
     product_id:   str
     product_name: str
-    sale_type:    str
+    category_name: Optional[str] = None
     quantity:     int
     total:        Decimal
 
@@ -58,7 +58,7 @@ class PaymentReportItem(BaseModel):
     product_id:    UUID
     product_name:  str
     variant_name:  Optional[str] = None
-    sale_type:     str
+    category_name: Optional[str] = None
     quantity:      float
     unit_price:    Decimal
     subtotal:      Decimal

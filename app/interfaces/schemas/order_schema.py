@@ -79,6 +79,8 @@ class OrderItemResponse(BaseModel):
     product_id: UUID
     product_name: str
 
+    category_name: Optional[str] = None
+
     quantity: Decimal
     unit_price: Decimal
     subtotal: Decimal

@@ -2,7 +2,7 @@ from datetime import date, datetime, timedelta, time
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import and_, func, extract
+from sqlalchemy import and_, func, extract, or_
 from sqlalchemy.orm import Session
 
 from app.infrastructure.models.order_group_model import OrderGroupModel
@@ -88,7 +88,10 @@ class ReportRepository:
             .filter(
                 OrderModel.created_at >= start_utc,
                 OrderModel.created_at < end_utc,
-                OrderItemModel.item_type == "menu",
+                or_(
+                    OrderItemModel.menu_slot_id.isnot(None),
+                    OrderItemModel.menu_entry_id.isnot(None),
+                ),
             )
             .scalar()
         )
@@ -131,7 +134,7 @@ class ReportRepository:
             self._db.query(
                 ProductModel.id.label("product_id"),
                 ProductModel.name.label("product_name"),
-                OrderItemModel.item_type.label("sale_type"),
+                OrderItemModel.category_name.label("category_name"),
                 func.sum(OrderItemModel.quantity).label("quantity"),
                 func.sum(OrderItemModel.quantity * OrderItemModel.unit_price).label("total"),
             )
@@ -142,7 +145,7 @@ class ReportRepository:
                 OrderModel.created_at < end_utc,
                 OrderItemModel.is_free == False,
             )
-            .group_by(ProductModel.id, ProductModel.name, OrderItemModel.item_type)
+            .group_by(ProductModel.id, ProductModel.name, OrderItemModel.category_name)
             .order_by(func.sum(OrderItemModel.quantity).desc())
             .limit(limit)
             .all()
@@ -152,7 +155,7 @@ class ReportRepository:
             {
                 "product_id":   str(r.product_id),
                 "product_name": r.product_name,
-                "sale_type":    r.sale_type,
+                "category_name": r.category_name,
                 "quantity":     int(r.quantity),
                 "total":        Decimal(str(r.total)),
             }
@@ -289,7 +292,7 @@ class ReportRepository:
                 OrderItemModel.product_id,
                 ProductModel.name.label("product_name"),
                 ProductVariantModel.name.label("variant_name"),
-                OrderItemModel.item_type.label("sale_type"),
+                OrderItemModel.category_name.label("category_name"),
                 OrderItemModel.quantity,
                 OrderItemModel.unit_price,
                 OrderItemModel.subtotal,
@@ -363,7 +366,7 @@ class ReportRepository:
                     "product_id": row.product_id,
                     "product_name": row.product_name,
                     "variant_name": row.variant_name,
-                    "sale_type": row.sale_type,
+                    "category_name": row.category_name,
                     "quantity": float(row.quantity),
                     "unit_price": Decimal(str(row.unit_price)),
                     "subtotal": Decimal(str(row.subtotal)),
