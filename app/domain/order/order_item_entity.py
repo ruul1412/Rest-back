@@ -1,6 +1,4 @@
 
-# app/domain/order/order_item_entity.py
-
 from dataclasses import dataclass, field
 from typing import Optional
 from uuid import UUID
@@ -15,11 +13,13 @@ class OrderItemEntity:
     product_id: UUID
 
     product_name: str
-    item_type: str
 
     quantity: Decimal
     unit_price: Decimal
     subtotal: Decimal
+
+    category_id: Optional[UUID] = None
+    category_name: Optional[str] = None
 
     is_free: bool = False
 

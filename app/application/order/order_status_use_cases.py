@@ -106,7 +106,10 @@ class UpdateOrderStatusUseCase:
         branch_id: UUID,
     ) -> OrderResponse:
 
-        # 1. Bloquear el pedido antes de consultar su estado.
+        # --------------------------------------------------
+        # 1. BLOQUEAR ORDEN
+        # --------------------------------------------------
+
         locked = self._repo.lock_order(
             order_id=order_id,
             branch_id=branch_id,
@@ -118,7 +121,10 @@ class UpdateOrderStatusUseCase:
                 detail="Orden no encontrada",
             )
 
-        # 2. Obtener el estado actual después del bloqueo.
+        # --------------------------------------------------
+        # 2. OBTENER ESTADO ACTUAL
+        # --------------------------------------------------
+
         current = self._repo.get_by_id(
             order_id=order_id,
             branch_id=branch_id,
@@ -130,17 +136,36 @@ class UpdateOrderStatusUseCase:
                 detail="Orden no encontrada",
             )
 
-        # 3. Restaurar stock solamente al cancelar por primera vez.
+        # --------------------------------------------------
+        # 3. EVITAR REACTIVAR UNA ORDEN CANCELADA
+        # --------------------------------------------------
+
         if (
-            data.status == "cancelado"
-            and current.status != "cancelado"
+            current.status == OrderStatus.CANCELADO.value
+            and data.status != OrderStatus.CANCELADO.value
+        ):
+            raise HTTPException(
+                status_code=400,
+                detail="No se puede cambiar el estado de una orden cancelada",
+            )
+
+        # --------------------------------------------------
+        # 4. RESTAURAR STOCK AL CANCELAR POR PRIMERA VEZ
+        # --------------------------------------------------
+
+        if (
+            data.status == OrderStatus.CANCELADO.value
+            and current.status != OrderStatus.CANCELADO.value
         ):
             self._repo.restore_stock_for_order(
                 order_id=order_id,
                 branch_id=branch_id,
             )
 
-        # 4. Actualizar estado.
+        # --------------------------------------------------
+        # 5. ACTUALIZAR ESTADO
+        # --------------------------------------------------
+
         entity = self._repo.update_status(
             order_id=order_id,
             branch_id=branch_id,
@@ -153,7 +178,10 @@ class UpdateOrderStatusUseCase:
                 detail="Orden no encontrada",
             )
 
-        # 5. Recalcular total del grupo.
+        # --------------------------------------------------
+        # 6. RECALCULAR TOTAL DEL GRUPO
+        # --------------------------------------------------
+
         _recalculate_group_total(
             group_repo=self._group_repo,
             group_id=entity.group_id,

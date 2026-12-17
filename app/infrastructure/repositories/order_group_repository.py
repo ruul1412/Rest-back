@@ -42,23 +42,31 @@ def _item_to_entity(item: OrderItemModel) -> OrderItemEntity:
         order_id=item.order_id,
         product_id=item.product_id,
         product_name=item.product.name if item.product else "",
-        item_type=item.item_type,
+
+        # Snapshot histórico de categoría
+        category_id=item.category_id,
+        category_name=item.category_name,
+
         quantity=item.quantity,
         unit_price=item.unit_price,
         subtotal=item.subtotal,
         is_free=item.is_free,
+
         variant_id=item.variant_id,
         variant_name=item.variant.name if item.variant else None,
+
         menu_slot_id=item.menu_slot_id,
         menu_entry_id=item.menu_entry_id,
         parent_item_id=item.parent_item_id,
         notes=item.notes,
+
         children=[
             _item_to_entity(child)
             for child in (item.children or [])
             if not child.is_deleted
         ],
     )
+
 
 
 def _order_to_entity(order: OrderModel) -> OrderEntity:
