@@ -1,5 +1,10 @@
 import socket
 import time
+import textwrap
+from datetime import datetime
+from decimal import Decimal
+from zoneinfo import ZoneInfo
+
 from app.core.config import settings
 
 PRINTER_IP   = settings.PRINTER_IP
@@ -310,6 +315,272 @@ def _build_comanda(tipo, cliente_nombre, notas_group, items) -> bytes:
 def print_comanda(tipo, cliente_nombre, notas_group, items) -> bool:
     data = _build_comanda(tipo, cliente_nombre, notas_group, items)
     return send_to_printer(data)
+
+
+def _format_quantity(value) -> str:
+    quantity = Decimal(str(value))
+    return format(quantity.normalize(), "f")
+
+
+def _append_wrapped(lines: list[bytes], text: str, indent: str = "") -> None:
+    for part in textwrap.wrap(
+        str(text),
+        width=32 - len(indent),
+        break_long_words=True,
+        break_on_hyphens=False,
+    ):
+        lines.append(_line(f"{indent}{part}"))
+
+
+def _format_ticket_datetime(value: datetime | None) -> str:
+    if value is None:
+        return "-"
+
+    local_tz = ZoneInfo("America/Lima")
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=local_tz)
+
+    return value.astimezone(local_tz).strftime("%d/%m/%Y %H:%M")
+
+
+def _ticket_header(
+    title: str,
+    business: dict,
+) -> list[bytes]:
+    lines = [
+        ESC + b"@",
+        GS + b"W" + b"\x40\x02",
+        ESC + b"M\x00",
+        _align("center"),
+        _bold(True),
+        _font_size(True),
+        _line(business.get("business_name") or "Restaurante"),
+        _font_size(False),
+        _bold(False),
+    ]
+
+    for key in ("branch_name", "ruc", "address", "phone"):
+        value = business.get(key)
+        if value:
+            _append_wrapped(lines, f"{key.upper()}: {value}")
+
+    lines.extend([
+        _line(),
+        _bold(True),
+        _line(title),
+        _bold(False),
+        _align("left"),
+        _separator(),
+    ])
+    return lines
+
+
+def _append_order_items(
+    lines: list[bytes],
+    items: list[dict],
+    *,
+    include_prices: bool,
+) -> None:
+    for item in items:
+        quantity = _format_quantity(item.get("cantidad", 1))
+        name = item.get("product_name") or "Producto"
+        variant = item.get("variant_name") or item.get("variante") or ""
+        display_name = f"{name} ({variant})" if variant else name
+
+        _append_wrapped(lines, f"x{quantity} {display_name}", indent="  ")
+
+        if include_prices:
+            unit_price = Decimal(str(item.get("unit_price") or 0))
+            subtotal = Decimal(str(item.get("subtotal") or 0))
+            price_line = (
+                f"  {quantity} x S/ {unit_price:.2f} = S/ {subtotal:.2f}"
+            )
+            _append_wrapped(lines, price_line)
+
+        notes = (item.get("notas") or "").strip()
+        if notes:
+            _append_wrapped(lines, f">> {notes}", indent="    ")
+
+        for child in item.get("children") or []:
+            child_quantity = _format_quantity(child.get("cantidad", 1))
+            child_name = child.get("product_name") or "Adicional"
+            _append_wrapped(
+                lines,
+                f"+ x{child_quantity} {child_name}",
+                indent="    ",
+            )
+            if include_prices:
+                child_unit_price = Decimal(str(child.get("unit_price") or 0))
+                child_subtotal = Decimal(str(child.get("subtotal") or 0))
+                _append_wrapped(
+                    lines,
+                    (
+                        f"  {child_quantity} x S/ {child_unit_price:.2f} "
+                        f"= S/ {child_subtotal:.2f}"
+                    ),
+                    indent="    ",
+                )
+            child_notes = (child.get("notas") or "").strip()
+            if child_notes:
+                _append_wrapped(
+                    lines,
+                    f">> {child_notes}",
+                    indent="      ",
+                )
+
+
+def _ticket_footer(lines: list[bytes]) -> bytes:
+    lines.extend([
+        _line(),
+        _align("center"),
+        _line("Gracias por su visita"),
+        _line(),
+        GS + b"V\x41\x03",
+        ESC + b"\x42\x03\x03",
+    ])
+    return b"".join(lines)
+
+
+def _build_order_confirmation(
+    *,
+    business: dict,
+    customer_name: str | None,
+    table_number: int | None,
+    created_at: datetime | None,
+    notes_group: str | None,
+    orders: list[dict],
+) -> bytes:
+    lines = _ticket_header("CONFIRMACION DE PEDIDO", business)
+    lines.append(_line(f"Fecha: {_format_ticket_datetime(created_at)}"))
+    if customer_name:
+        _append_wrapped(lines, f"Cliente: {customer_name}")
+    if table_number is not None:
+        lines.append(_line(f"Mesa: {table_number}"))
+    if notes_group:
+        _append_wrapped(lines, f"Nota: {notes_group}")
+    lines.append(_separator())
+
+    for index, order in enumerate(orders, start=1):
+        if len(orders) > 1:
+            lines.append(_bold(True))
+            lines.append(_line(f"PEDIDO {index}"))
+            lines.append(_bold(False))
+
+        order_type = order.get("type")
+        if order_type:
+            _append_wrapped(lines, f"Tipo: {order_type}")
+        if order.get("notes"):
+            _append_wrapped(lines, f"Nota: {order['notes']}")
+
+        _append_order_items(
+            lines,
+            order.get("items") or [],
+            include_prices=False,
+        )
+
+        disposables_qty = order.get("disposables_qty") or 0
+        if disposables_qty:
+            lines.append(_line(f"Descartables: {disposables_qty}"))
+        lines.append(_line())
+
+    lines.append(_separator())
+    return _ticket_footer(lines)
+
+
+def _build_payment_receipt(
+    *,
+    business: dict,
+    customer_name: str | None,
+    table_number: int | None,
+    paid_at: datetime | None,
+    payment_id: str,
+    amount: Decimal,
+    splits: list[dict],
+    orders: list[dict],
+) -> bytes:
+    lines = _ticket_header("BOLETA SIMPLE", business)
+    _append_wrapped(lines, f"Pago: {payment_id}")
+    lines.append(_line(f"Fecha: {_format_ticket_datetime(paid_at)}"))
+    if customer_name:
+        _append_wrapped(lines, f"Cliente: {customer_name}")
+    if table_number is not None:
+        lines.append(_line(f"Mesa: {table_number}"))
+    lines.append(_separator())
+
+    for index, order in enumerate(orders, start=1):
+        if len(orders) > 1:
+            lines.append(_bold(True))
+            lines.append(_line(f"PEDIDO {index}"))
+            lines.append(_bold(False))
+
+        _append_order_items(
+            lines,
+            order.get("items") or [],
+            include_prices=True,
+        )
+
+    lines.extend([
+        _separator(),
+        _bold(True),
+        _line(f"TOTAL: S/ {amount:.2f}"),
+        _bold(False),
+        _line(),
+        _bold(True),
+        _line("PAGOS"),
+        _bold(False),
+    ])
+
+    for split in splits:
+        _append_wrapped(
+            lines,
+            f"{split['method'].upper()}: S/ {Decimal(str(split['amount'])):.2f}",
+        )
+        if split.get("reference"):
+            _append_wrapped(lines, f"Ref.: {split['reference']}", indent="  ")
+
+    return _ticket_footer(lines)
+
+
+def print_order_confirmation(
+    *,
+    business: dict,
+    customer_name: str | None,
+    table_number: int | None,
+    created_at: datetime | None,
+    notes_group: str | None,
+    orders: list[dict],
+) -> bool:
+    return send_to_printer(_build_order_confirmation(
+        business=business,
+        customer_name=customer_name,
+        table_number=table_number,
+        created_at=created_at,
+        notes_group=notes_group,
+        orders=orders,
+    ))
+
+
+def print_payment_receipt(
+    *,
+    business: dict,
+    customer_name: str | None,
+    table_number: int | None,
+    paid_at: datetime | None,
+    payment_id: str,
+    amount: Decimal,
+    splits: list[dict],
+    orders: list[dict],
+) -> bool:
+    return send_to_printer(_build_payment_receipt(
+        business=business,
+        customer_name=customer_name,
+        table_number=table_number,
+        paid_at=paid_at,
+        payment_id=payment_id,
+        amount=amount,
+        splits=splits,
+        orders=orders,
+    ))
 
 
 # ---------------------------------------------------------------------------
