@@ -1,7 +1,7 @@
 from typing import Optional
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.database import get_db
@@ -104,6 +104,154 @@ def _get_print_data(
     return group, business, orders
 
 
+def _get_payment_by_id(
+    payment_id: UUID,
+    branch_id: UUID,
+    db: Session,
+):
+    payment = PaymentRepository(db).get_by_id(payment_id, branch_id)
+    if not payment:
+        raise HTTPException(status_code=404, detail="Pago no encontrado")
+    return payment
+
+
+def _require_paid_payment(payment):
+    if payment.status != "pagado":
+        raise HTTPException(
+            status_code=400,
+            detail="Solo se puede imprimir o generar la boleta de un pago confirmado",
+        )
+
+
+def _print_order_for_group(
+    group_id: UUID,
+    branch_id: UUID,
+    db: Session,
+):
+    from app.core.printer import print_order_confirmation
+
+    group, business, orders = _get_print_data(group_id, branch_id, db)
+    printed = print_order_confirmation(
+        business=business,
+        customer_name=group.customer_name,
+        table_number=group.table_number,
+        created_at=group.created_at,
+        notes_group=group.notes_group,
+        orders=orders,
+    )
+    if not printed:
+        raise HTTPException(
+            status_code=503,
+            detail="No se pudo imprimir la confirmación del pedido",
+        )
+
+    return {"printed": True}
+
+
+def _order_pdf_for_group(
+    group_id: UUID,
+    branch_id: UUID,
+    db: Session,
+):
+    from app.core.printer import _build_order_confirmation
+    from app.core.ticket_pdf import render_ticket_pdf
+
+    group, business, orders = _get_print_data(group_id, branch_id, db)
+    ticket_data = _build_order_confirmation(
+        business=business,
+        customer_name=group.customer_name,
+        table_number=group.table_number,
+        created_at=group.created_at,
+        notes_group=group.notes_group,
+        orders=orders,
+    )
+
+    return Response(
+        content=render_ticket_pdf(ticket_data),
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": (
+                f'inline; filename="confirmacion-pedido-{group_id}.pdf"'
+            ),
+        },
+    )
+
+
+def _print_receipt_for_payment(
+    payment,
+    branch_id: UUID,
+    db: Session,
+):
+    from app.core.printer import print_payment_receipt
+
+    group, business, orders = _get_print_data(
+        payment.group_id,
+        branch_id,
+        db,
+    )
+    printed = print_payment_receipt(
+        business=business,
+        customer_name=group.customer_name,
+        table_number=group.table_number,
+        paid_at=payment.pagado_at,
+        payment_id=str(payment.id),
+        amount=payment.amount,
+        splits=[
+            {
+                "method": split.method,
+                "amount": split.amount,
+                "reference": split.reference,
+            }
+            for split in payment.splits
+        ],
+        orders=orders,
+    )
+    if not printed:
+        raise HTTPException(status_code=503, detail="No se pudo imprimir la boleta")
+
+    return {"printed": True}
+
+
+def _receipt_pdf_for_payment(
+    payment,
+    branch_id: UUID,
+    db: Session,
+):
+    from app.core.printer import _build_payment_receipt
+    from app.core.ticket_pdf import render_ticket_pdf
+
+    group, business, orders = _get_print_data(
+        payment.group_id,
+        branch_id,
+        db,
+    )
+    ticket_data = _build_payment_receipt(
+        business=business,
+        customer_name=group.customer_name,
+        table_number=group.table_number,
+        paid_at=payment.pagado_at,
+        payment_id=str(payment.id),
+        amount=payment.amount,
+        splits=[
+            {
+                "method": split.method,
+                "amount": split.amount,
+                "reference": split.reference,
+            }
+            for split in payment.splits
+        ],
+        orders=orders,
+    )
+
+    return Response(
+        content=render_ticket_pdf(ticket_data),
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'inline; filename="boleta-{payment.id}.pdf"',
+        },
+    )
+
+
 # ── OBTENER PAGO ──────────────────────────────────────────────────────────────
 
 @route_message("Pago obtenido correctamente")
@@ -184,26 +332,32 @@ def print_order(
     context: dict = Depends(get_current_auth_context),
     db: Session = Depends(get_db),
 ):
-    from app.core.printer import print_order_confirmation
-
     branch_id = UUID(str(context["payload"]["branch_id"]))
-    group, business, orders = _get_print_data(group_id, branch_id, db)
+    return _print_order_for_group(group_id, branch_id, db)
 
-    printed = print_order_confirmation(
-        business=business,
-        customer_name=group.customer_name,
-        table_number=group.table_number,
-        created_at=group.created_at,
-        notes_group=group.notes_group,
-        orders=orders,
-    )
-    if not printed:
-        raise HTTPException(
-            status_code=503,
-            detail="No se pudo imprimir la confirmación del pedido",
-        )
 
-    return {"printed": True}
+@route_message("PDF de confirmación generado correctamente")
+@router.get(
+    "/groups/{group_id}/print-order/pdf",
+    response_class=Response,
+    responses={
+        200: {
+            "content": {
+                "application/pdf": {
+                    "schema": {"type": "string", "format": "binary"},
+                },
+            },
+        },
+    },
+    dependencies=[_admin_cajero],
+)
+def get_order_confirmation_pdf(
+    group_id: UUID,
+    context: dict = Depends(get_current_auth_context),
+    db: Session = Depends(get_db),
+):
+    branch_id = UUID(str(context["payload"]["branch_id"]))
+    return _order_pdf_for_group(group_id, branch_id, db)
 
 
 @route_message("Boleta enviada a impresión")
@@ -216,43 +370,122 @@ def print_receipt(
     context: dict = Depends(get_current_auth_context),
     db: Session = Depends(get_db),
 ):
-    from app.core.printer import print_payment_receipt
-
     branch_id = UUID(str(context["payload"]["branch_id"]))
     payment = PaymentRepository(db).get_by_group(group_id, branch_id)
     if not payment:
         raise HTTPException(status_code=404, detail="Pago no encontrado")
-    if payment.status != "pagado":
-        raise HTTPException(
-            status_code=400,
-            detail="Solo se puede imprimir la boleta de un pago confirmado",
-        )
+    _require_paid_payment(payment)
+    return _print_receipt_for_payment(payment, branch_id, db)
 
-    group, business, orders = _get_print_data(group_id, branch_id, db)
-    printed = print_payment_receipt(
-        business=business,
-        customer_name=group.customer_name,
-        table_number=group.table_number,
-        paid_at=payment.pagado_at,
-        payment_id=str(payment.id),
-        amount=payment.amount,
-        splits=[
-            {
-                "method": split.method,
-                "amount": split.amount,
-                "reference": split.reference,
-            }
-            for split in payment.splits
-        ],
-        orders=orders,
-    )
-    if not printed:
-        raise HTTPException(
-            status_code=503,
-            detail="No se pudo imprimir la boleta",
-        )
 
-    return {"printed": True}
+@route_message("PDF de boleta generado correctamente")
+@router.get(
+    "/groups/{group_id}/print-receipt/pdf",
+    response_class=Response,
+    responses={
+        200: {
+            "content": {
+                "application/pdf": {
+                    "schema": {"type": "string", "format": "binary"},
+                },
+            },
+        },
+    },
+    dependencies=[_admin_cajero],
+)
+def get_payment_receipt_pdf(
+    group_id: UUID,
+    context: dict = Depends(get_current_auth_context),
+    db: Session = Depends(get_db),
+):
+    branch_id = UUID(str(context["payload"]["branch_id"]))
+    payment = PaymentRepository(db).get_by_group(group_id, branch_id)
+    if not payment:
+        raise HTTPException(status_code=404, detail="Pago no encontrado")
+    _require_paid_payment(payment)
+    return _receipt_pdf_for_payment(payment, branch_id, db)
+
+
+@route_message("Confirmación del pedido enviada a impresión")
+@router.post(
+    "/{payment_id}/print-order",
+    dependencies=[_admin_cajero],
+)
+def print_order_by_payment(
+    payment_id: UUID,
+    context: dict = Depends(get_current_auth_context),
+    db: Session = Depends(get_db),
+):
+    branch_id = UUID(str(context["payload"]["branch_id"]))
+    payment = _get_payment_by_id(payment_id, branch_id, db)
+    return _print_order_for_group(payment.group_id, branch_id, db)
+
+
+@route_message("PDF de confirmación generado correctamente")
+@router.get(
+    "/{payment_id}/print-order/pdf",
+    response_class=Response,
+    responses={
+        200: {
+            "content": {
+                "application/pdf": {
+                    "schema": {"type": "string", "format": "binary"},
+                },
+            },
+        },
+    },
+    dependencies=[_admin_cajero],
+)
+def get_order_confirmation_pdf_by_payment(
+    payment_id: UUID,
+    context: dict = Depends(get_current_auth_context),
+    db: Session = Depends(get_db),
+):
+    branch_id = UUID(str(context["payload"]["branch_id"]))
+    payment = _get_payment_by_id(payment_id, branch_id, db)
+    return _order_pdf_for_group(payment.group_id, branch_id, db)
+
+
+@route_message("Boleta enviada a impresión")
+@router.post(
+    "/{payment_id}/print-receipt",
+    dependencies=[_admin_cajero],
+)
+def print_receipt_by_payment(
+    payment_id: UUID,
+    context: dict = Depends(get_current_auth_context),
+    db: Session = Depends(get_db),
+):
+    branch_id = UUID(str(context["payload"]["branch_id"]))
+    payment = _get_payment_by_id(payment_id, branch_id, db)
+    _require_paid_payment(payment)
+    return _print_receipt_for_payment(payment, branch_id, db)
+
+
+@route_message("PDF de boleta generado correctamente")
+@router.get(
+    "/{payment_id}/print-receipt/pdf",
+    response_class=Response,
+    responses={
+        200: {
+            "content": {
+                "application/pdf": {
+                    "schema": {"type": "string", "format": "binary"},
+                },
+            },
+        },
+    },
+    dependencies=[_admin_cajero],
+)
+def get_payment_receipt_pdf_by_payment(
+    payment_id: UUID,
+    context: dict = Depends(get_current_auth_context),
+    db: Session = Depends(get_db),
+):
+    branch_id = UUID(str(context["payload"]["branch_id"]))
+    payment = _get_payment_by_id(payment_id, branch_id, db)
+    _require_paid_payment(payment)
+    return _receipt_pdf_for_payment(payment, branch_id, db)
 
 
 # ── CANCELAR PAGO ─────────────────────────────────────────────────────────────

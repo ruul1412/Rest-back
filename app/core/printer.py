@@ -359,10 +359,16 @@ def _ticket_header(
         _bold(False),
     ]
 
-    for key in ("branch_name", "ruc", "address", "phone"):
+    labels = {
+        "branch_name": "SUCURSAL",
+        "ruc": "RUC",
+        "address": "DIRECCIÓN",
+        "phone": "TELÉFONO",
+    }
+    for key, label in labels.items():
         value = business.get(key)
         if value:
-            _append_wrapped(lines, f"{key.upper()}: {value}")
+            _append_wrapped(lines, f"{label}: {value}")
 
     lines.extend([
         _line(),

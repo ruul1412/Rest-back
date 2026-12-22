@@ -10,3 +10,4 @@ alembic
 email-validator
 tzdata
 psycopg[binary]
+reportlab>=4.0,<5
